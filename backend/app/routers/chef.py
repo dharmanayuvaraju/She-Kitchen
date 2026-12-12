@@ -43,8 +43,23 @@ class DishUpdateIn(BaseModel):
 
 
 class OrderStatusUpdateIn(BaseModel):
-    status: str = Field(..., pattern="^(accepted|rejected|preparing|ready|delivered)$")
+    status: str = Field(..., pattern="^(accepted|rejected|preparing|ready|out_for_delivery|delivered)$")
     rejection_reason: str = ""
+
+
+class CategoryIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=60)
+    sort_order: int = 0
+
+
+class RestockItemIn(BaseModel):
+    dish_id: str
+    new_stock: int = Field(..., ge=0)
+
+
+class BulkRestockIn(BaseModel):
+    items: list[RestockItemIn] = Field(..., min_length=1)
+    reason: str = "Manual restock"
 
 
 def _get_chef_for_user(user_id: str) -> dict | None:
@@ -266,10 +281,11 @@ def list_chef_orders(user: CurrentUser = Depends(require_roles("chef"))):
 
 
 ALLOWED_TRANSITIONS = {
-    "placed": {"accepted", "rejected"},
+    "placed": {"accepted", "rejected", "preparing"},
     "accepted": {"preparing"},
-    "preparing": {"ready"},
-    "ready": {"delivered"},
+    "preparing": {"ready", "out_for_delivery"},
+    "ready": {"out_for_delivery", "delivered"},
+    "out_for_delivery": {"delivered"},
 }
 
 
@@ -306,16 +322,108 @@ def update_order_status(
             detail="Please provide a reason when rejecting an order.",
         )
 
+    update_payload: dict = {
+        "status": body.status,
+        "rejection_reason": body.rejection_reason.strip(),
+    }
+    if body.status == "delivered":
+        update_payload["delivered_at"] = datetime.now(timezone.utc).isoformat()
+
     updated = (
         sb.table("orders")
-        .update({
-            "status": body.status,
-            "rejection_reason": body.rejection_reason.strip(),
-        })
+        .update(update_payload)
         .eq("id", order_id)
+        .eq("chef_id", chef["id"])
         .execute()
     )
+    sb.table("order_status_history").insert({
+        "order_id": order_id,
+        "status": body.status,
+        "note": body.rejection_reason.strip() if body.status == "rejected" else f"Updated to {body.status}",
+    }).execute()
     return {"order": updated.data[0]}
+
+
+@router.get("/categories")
+def list_categories(user: CurrentUser = Depends(require_roles("chef"))):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        return {"categories": []}
+    sb = get_supabase_admin()
+    cats = (
+        sb.table("menu_categories")
+        .select("*")
+        .eq("chef_id", chef["id"])
+        .order("sort_order")
+        .execute()
+        .data
+        or []
+    )
+    return {"categories": cats}
+
+
+@router.post("/categories", status_code=status.HTTP_201_CREATED)
+def create_category(body: CategoryIn, user: CurrentUser = Depends(require_roles("chef"))):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        raise HTTPException(status_code=404, detail="Kitchen profile not found.")
+    sb = get_supabase_admin()
+    res = sb.table("menu_categories").insert({"chef_id": chef["id"], **body.model_dump()}).execute()
+    return {"category": res.data[0]}
+
+
+@router.delete("/categories/{category_id}")
+def delete_category(category_id: str, user: CurrentUser = Depends(require_roles("chef"))):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        raise HTTPException(status_code=404, detail="Kitchen profile not found.")
+    sb = get_supabase_admin()
+    sb.table("menu_categories").delete().eq("id", category_id).eq("chef_id", chef["id"]).execute()
+    return {"deleted": True}
+
+
+@router.get("/inventory/restock")
+def get_inventory_overview(user: CurrentUser = Depends(require_roles("chef"))):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        return {"dishes": [], "low_stock": []}
+    sb = get_supabase_admin()
+    dishes = sb.table("dishes").select("id, name, stock_count, sold_out, is_available").eq("chef_id", chef["id"]).execute().data or []
+    low_stock = [d for d in dishes if (d.get("stock_count") or 0) <= 5]
+    return {"dishes": dishes, "low_stock": low_stock}
+
+
+@router.post("/inventory/restock")
+def bulk_restock(body: BulkRestockIn, user: CurrentUser = Depends(require_roles("chef"))):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        raise HTTPException(status_code=404, detail="Kitchen profile not found.")
+    sb = get_supabase_admin()
+    for item in body.items:
+        existing = (
+            sb.table("dishes")
+            .select("id, stock_count")
+            .eq("id", item.dish_id)
+            .eq("chef_id", chef["id"])
+            .limit(1)
+            .execute()
+        )
+        if not existing.data:
+            continue
+        old_stock = existing.data[0].get("stock_count") or 0
+        delta = item.new_stock - old_stock
+        sb.table("dishes").update({
+            "stock_count": item.new_stock,
+            "quantity_available": item.new_stock,
+            "sold_out": item.new_stock <= 0,
+        }).eq("id", item.dish_id).eq("chef_id", chef["id"]).execute()
+        sb.table("inventory_log").insert({
+            "dish_id": item.dish_id,
+            "chef_id": chef["id"],
+            "delta": delta,
+            "reason": body.reason,
+        }).execute()
+    return {"updated": True}
 
 
 @router.get("/reviews")

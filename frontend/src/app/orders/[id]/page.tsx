@@ -3,25 +3,36 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { CheckCircle2, Clock, Star, ArrowLeft } from "lucide-react";
+import { CheckCircle2, Clock, Star, ArrowLeft, Phone, MapPin } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
 import { ListSkeleton } from "@/components/Skeleton";
 
-const STEPS = ["placed", "accepted", "preparing", "ready", "delivered"];
+const STEPS = [
+  { key: "placed", label: "Placed" },
+  { key: "accepted", label: "Accepted" },
+  { key: "preparing", label: "Preparing" },
+  { key: "out_for_delivery", label: "Out for delivery" },
+  { key: "delivered", label: "Delivered" },
+];
 
 interface OrderDetail {
   id: string;
   status: string;
   rejection_reason?: string;
   total_amount: number;
-  delivery_address: string;
-  delivery_area: string;
-  pincode: string;
+  eta_minutes?: number;
   placed_at: string;
-  chefs?: { kitchen_name: string; area: string };
+  chefs?: { kitchen_name: string; area: string; profiles?: { phone?: string } };
   order_items: { id: string; dish_id: string; dish_name_snapshot: string; price_snapshot: number; qty: number }[];
+}
+
+interface HistoryEntry {
+  id: string;
+  status: string;
+  note: string;
+  created_at: string;
 }
 
 interface Rating {
@@ -35,6 +46,7 @@ export default function OrderTrackingPage() {
   const { showToast } = useToast();
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [rating, setRating] = useState<Rating | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -44,10 +56,11 @@ export default function OrderTrackingPage() {
 
   const loadOrder = useCallback(async () => {
     try {
-      const res = await apiFetch<{ order: OrderDetail; rating: Rating | null }>(
+      const res = await apiFetch<{ order: OrderDetail; history: HistoryEntry[]; rating: Rating | null }>(
         `/api/customer/orders/${id}`
       );
       setOrder(res.order);
+      setHistory(res.history || []);
       setRating(res.rating);
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Order not found.", "error");
@@ -59,20 +72,21 @@ export default function OrderTrackingPage() {
   useEffect(() => {
     loadOrder();
 
-    // Realtime subscription on this specific order row (no polling)
     const channel = supabase
-      .channel(`order-${id}`)
+      .channel(`order-history-${id}`)
       .on(
         "postgres_changes",
         {
-          event: "UPDATE",
+          event: "INSERT",
           schema: "public",
-          table: "orders",
-          filter: `id=eq.${id}`,
+          table: "order_status_history",
+          filter: `order_id=eq.${id}`,
         },
         (payload) => {
-          setOrder((prev) => (prev ? { ...prev, ...(payload.new as Partial<OrderDetail>) } : prev));
-          showToast(`Order status updated to ${(payload.new as { status: string }).status}.`, "info");
+          const entry = payload.new as HistoryEntry;
+          setHistory((prev) => [...prev, entry]);
+          setOrder((prev) => (prev ? { ...prev, status: entry.status } : prev));
+          showToast(`Order status: ${entry.status.replace(/_/g, " ")}`, "info");
         }
       )
       .subscribe();
@@ -117,7 +131,9 @@ export default function OrderTrackingPage() {
     );
   }
 
-  const currentIdx = STEPS.indexOf(order.status);
+  const currentIdx = STEPS.findIndex((s) => s.key === order.status);
+  const progressPct = currentIdx >= 0 ? Math.min(100, Math.round((currentIdx / (STEPS.length - 1)) * 100)) : 0;
+  const kitchenPhone = order.chefs?.profiles?.phone || "";
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
@@ -126,14 +142,21 @@ export default function OrderTrackingPage() {
       </Link>
 
       <div className="bg-white rounded-2xl border border-stone-200 p-6 space-y-5">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div>
             <h1 className="text-xl font-bold text-stone-900">{order.chefs?.kitchen_name}</h1>
-            <p className="text-xs text-stone-500">Order #{order.id.slice(0, 8)}</p>
+            <p className="text-xs text-stone-500">
+              Order #{order.id.slice(0, 8)} • ETA ~{order.eta_minutes || 30} mins
+            </p>
           </div>
-          <span className="px-3 py-1 rounded-full text-xs font-bold bg-brand-50 text-brand-700 capitalize">
-            {order.status}
-          </span>
+          {kitchenPhone && (
+            <a
+              href={`tel:${kitchenPhone}`}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-stone-300 text-xs font-semibold hover:bg-stone-50 min-h-[44px]"
+            >
+              <Phone className="w-3.5 h-3.5 text-brand-600" /> Call Kitchen
+            </a>
+          )}
         </div>
 
         {/* Live Status Stepper */}
@@ -147,7 +170,7 @@ export default function OrderTrackingPage() {
             {STEPS.map((step, idx) => {
               const done = idx <= currentIdx;
               return (
-                <div key={step} className="flex flex-col items-center text-center gap-1.5">
+                <div key={step.key} className="flex flex-col items-center text-center gap-1.5">
                   <div
                     className={`w-9 h-9 rounded-full flex items-center justify-center ${
                       done ? "bg-emerald-600 text-white" : "bg-stone-200 text-stone-500"
@@ -155,12 +178,49 @@ export default function OrderTrackingPage() {
                   >
                     {done ? <CheckCircle2 className="w-5 h-5" /> : <Clock className="w-4 h-4" />}
                   </div>
-                  <span className={`text-xs capitalize ${done ? "font-semibold text-stone-900" : "text-stone-400"}`}>
-                    {step}
+                  <span className={`text-[11px] leading-tight ${done ? "font-semibold text-stone-900" : "text-stone-400"}`}>
+                    {step.label}
                   </span>
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {/* Simulated Map Panel */}
+        <div className="rounded-xl bg-stone-100 border border-stone-200 p-4 space-y-2">
+          <div className="flex justify-between text-xs font-semibold text-stone-700">
+            <span className="flex items-center gap-1">
+              <MapPin className="w-3.5 h-3.5 text-brand-600" /> {order.chefs?.kitchen_name}
+            </span>
+            <span className="flex items-center gap-1">
+              <MapPin className="w-3.5 h-3.5 text-emerald-600" /> Your Location
+            </span>
+          </div>
+          <div className="relative h-3 bg-stone-300 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-brand-600 transition-all duration-500"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+          <p className="text-[11px] text-stone-500 text-center">
+            {order.status === "delivered"
+              ? "Delivered!"
+              : order.status === "out_for_delivery"
+              ? "Delivery partner is on the way"
+              : "Kitchen is preparing your meal"}
+          </p>
+        </div>
+
+        {/* Status History */}
+        {history.length > 0 && (
+          <div className="text-xs text-stone-500 space-y-1 border-t border-stone-100 pt-3">
+            {history.map((h) => (
+              <div key={h.id} className="flex justify-between">
+                <span className="capitalize">{h.status.replace(/_/g, " ")}</span>
+                <span>{new Date(h.created_at).toLocaleTimeString()}</span>
+              </div>
+            ))}
           </div>
         )}
 
@@ -175,7 +235,7 @@ export default function OrderTrackingPage() {
             </div>
           ))}
           <div className="flex justify-between font-bold pt-2 border-t border-stone-100">
-            <span>Total (Cash on Delivery)</span>
+            <span>Total</span>
             <span>₹{order.total_amount}</span>
           </div>
         </div>

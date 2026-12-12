@@ -2,52 +2,62 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { Star, MapPin, Sparkles, Plus } from "lucide-react";
+import { Star, MapPin, Sparkles, Search, Clock } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
-import { useCart } from "@/components/CartProvider";
 import { useToast } from "@/components/ToastProvider";
 import { CardSkeleton } from "@/components/Skeleton";
 
-interface Dish {
+interface Restaurant {
+  id: string;
+  kitchen_name: string;
+  bio: string;
+  area: string;
+  pincode: string;
+  rating_avg: number;
+  rating_count: number;
+  cover_url?: string;
+  cuisines?: string[];
+  is_open?: boolean;
+  prep_time_minutes?: number;
+  price_for_two?: number;
+}
+
+interface RecDish {
   id: string;
   chef_id: string;
   name: string;
-  description: string;
-  category: string;
-  is_veg: boolean;
   price: number;
-  quantity_available: number;
-  photo_url: string;
-  chefs: {
-    id: string;
-    kitchen_name: string;
-    area: string;
-    pincode: string;
-    rating_avg: number;
-    rating_count: number;
-  };
+  chefs: { id: string; kitchen_name: string };
 }
 
-interface RecMetrics {
-  cf_precision_at_5: number;
-  baseline_precision_at_5: number;
-  beats_baseline: boolean;
-  eval_summary: string;
-}
+const CUISINE_CHIPS = ["All", "South Indian", "North Indian", "Biryani", "Thali", "Snacks", "Sweets"];
 
 export default function HomePage() {
-  const { addItem, replaceCartAndAdd, kitchenName } = useCart();
   const { showToast } = useToast();
 
-  const [dishes, setDishes] = useState<Dish[]>([]);
-  const [recs, setRecs] = useState<Dish[]>([]);
-  const [recMetrics, setRecMetrics] = useState<RecMetrics | null>(null);
+  const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
+  const [recs, setRecs] = useState<RecDish[]>([]);
   const [loading, setLoading] = useState(true);
-  const [areaFilter, setAreaFilter] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const [vegFilter, setVegFilter] = useState<"all" | "veg" | "nonveg">("all");
-  const [conflictDish, setConflictDish] = useState<Dish | null>(null);
+  const [pincode, setPincode] = useState("560038");
+  const [editingPin, setEditingPin] = useState(false);
+  const [search, setSearch] = useState("");
+  const [selectedCuisine, setSelectedCuisine] = useState("All");
+
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => {
+      if (data.user) {
+        supabase
+          .from("profiles")
+          .select("pincode")
+          .eq("id", data.user.id)
+          .single()
+          .then(({ data: p }) => {
+            if (p?.pincode) setPincode(p.pincode);
+          });
+      }
+    });
+  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -55,255 +65,199 @@ export default function HomePage() {
       const { data: sessionData } = await supabase.auth.getSession();
       if (sessionData.session) {
         const params = new URLSearchParams();
-        if (areaFilter) params.set("area", areaFilter);
-        if (categoryFilter) params.set("category", categoryFilter);
-        if (vegFilter === "veg") params.set("is_veg", "true");
-        if (vegFilter === "nonveg") params.set("is_veg", "false");
+        if (pincode) params.set("pincode", pincode);
+        if (search) params.set("search", search);
+        if (selectedCuisine !== "All") params.set("cuisine", selectedCuisine);
 
-        const [browseRes, recRes] = await Promise.all([
-          apiFetch<{ dishes: Dish[] }>(`/api/customer/browse?${params.toString()}`),
-          apiFetch<{ dishes: Dish[]; metrics: RecMetrics }>("/api/customer/recommendations"),
+        const [restRes, recRes] = await Promise.all([
+          apiFetch<{ restaurants: Restaurant[] }>(`/api/customer/restaurants?${params.toString()}`),
+          apiFetch<{ dishes: RecDish[] }>("/api/customer/recommendations"),
         ]);
-        setDishes(browseRes.dishes);
+        setRestaurants(restRes.restaurants);
         setRecs(recRes.dishes);
-        setRecMetrics(recRes.metrics);
       } else {
-        // Public browse via Supabase anon RLS
-        let q = supabase
-          .from("dishes")
-          .select("*, chefs!inner(id, kitchen_name, area, pincode, rating_avg, rating_count, status)")
-          .eq("is_available", true)
-          .eq("chefs.status", "approved");
-        if (categoryFilter) q = q.eq("category", categoryFilter);
-        if (vegFilter === "veg") q = q.eq("is_veg", true);
-        if (vegFilter === "nonveg") q = q.eq("is_veg", false);
-        const { data } = await q;
-        setDishes((data as Dish[]) || []);
+        const { data } = await supabase
+          .from("chefs")
+          .select("*")
+          .eq("status", "approved");
+        setRestaurants((data as Restaurant[]) || []);
       }
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Failed to load dishes.", "error");
+      showToast(err instanceof Error ? err.message : "Failed to load kitchens.", "error");
     } finally {
       setLoading(false);
     }
-  }, [areaFilter, categoryFilter, vegFilter, showToast]);
+  }, [pincode, search, selectedCuisine, showToast]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const handleAdd = (d: Dish) => {
-    const res = addItem({
-      dish_id: d.id,
-      name: d.name,
-      price: Number(d.price),
-      chef_id: d.chef_id,
-      kitchen_name: d.chefs.kitchen_name,
-    });
-    if (res.conflict) {
-      setConflictDish(d);
-    } else {
-      showToast(`Added ${d.name} to cart.`, "success");
-    }
-  };
-
   return (
-    <div className="space-y-8">
-      {/* Hero */}
-      <section className="rounded-2xl bg-gradient-to-r from-brand-600 to-amber-500 text-white p-6 sm:p-8 shadow-sm">
-        <h1 className="text-2xl sm:text-3xl font-bold">Fresh home-cooked meals near you</h1>
-        <p className="text-brand-50 mt-1 text-sm sm:text-base max-w-xl">
-          Made daily by verified women home-chefs in your neighborhood. Cash on delivery.
-        </p>
+    <div className="space-y-6">
+      {/* Delivery Pincode Bar & Search */}
+      <section className="bg-white rounded-2xl border border-stone-200 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm">
+            <MapPin className="w-4 h-4 text-brand-600" />
+            <span className="text-stone-600">Delivering to</span>
+            {editingPin ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setEditingPin(false);
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  value={pincode}
+                  onChange={(e) => setPincode(e.target.value)}
+                  className="w-28 rounded-lg border border-stone-300 px-2 py-1 text-sm"
+                />
+                <button type="submit" className="text-xs font-semibold text-brand-600 px-2 min-h-[44px]">
+                  Save
+                </button>
+              </form>
+            ) : (
+              <>
+                <strong className="text-stone-900">{pincode}</strong>
+                <button
+                  onClick={() => setEditingPin(true)}
+                  className="text-xs font-semibold text-brand-600 hover:underline px-2 min-h-[44px]"
+                >
+                  Change
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="relative">
+          <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search home kitchens or areas..."
+            className="w-full rounded-xl border border-stone-300 pl-10 pr-4 py-2 text-sm min-h-[44px]"
+          />
+        </div>
+
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {CUISINE_CHIPS.map((c) => (
+            <button
+              key={c}
+              onClick={() => setSelectedCuisine(c)}
+              className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap min-h-[44px] ${
+                selectedCuisine === c
+                  ? "bg-brand-600 text-white"
+                  : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+              }`}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
       </section>
 
       {/* Recommended for you rail */}
       {recs.length > 0 && (
         <section className="space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-            <h2 className="text-lg font-bold flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-brand-600" />
-              Recommended for you
-            </h2>
-            {recMetrics && (
-              <span className="text-xs text-stone-500">
-                CF Precision@5: {recMetrics.cf_precision_at_5} vs Baseline: {recMetrics.baseline_precision_at_5}
-              </span>
-            )}
-          </div>
-          <div className="flex gap-4 overflow-x-auto pb-2">
+          <h2 className="text-lg font-bold flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-brand-600" />
+            Recommended for you
+          </h2>
+          <div className="flex gap-3 overflow-x-auto pb-2">
             {recs.map((d) => (
-              <div
+              <Link
                 key={d.id}
-                className="min-w-[240px] max-w-[240px] bg-white rounded-2xl border border-stone-200 p-3 flex flex-col justify-between shrink-0"
+                href={`/restaurant/${d.chef_id}`}
+                className="min-w-[210px] bg-white rounded-2xl border border-stone-200 p-3.5 hover:shadow-sm shrink-0"
               >
-                <div>
-                  <Link href={`/dishes/${d.id}`} className="font-semibold text-stone-900 hover:text-brand-600 block">
-                    {d.name}
-                  </Link>
-                  <p className="text-xs text-stone-500 mt-0.5">{d.chefs.kitchen_name}</p>
-                </div>
-                <div className="mt-3 flex items-center justify-between">
-                  <span className="font-bold text-stone-900">₹{d.price}</span>
-                  <button
-                    onClick={() => handleAdd(d)}
-                    className="px-3 py-1.5 rounded-xl bg-brand-50 text-brand-700 font-medium text-sm hover:bg-brand-100 min-h-[44px] flex items-center gap-1"
-                  >
-                    <Plus className="w-4 h-4" /> Add
-                  </button>
-                </div>
-              </div>
+                <p className="font-semibold text-stone-900 text-sm">{d.name}</p>
+                <p className="text-xs text-stone-500 mt-0.5">{d.chefs.kitchen_name}</p>
+                <p className="font-bold text-brand-700 text-sm mt-2">₹{d.price}</p>
+              </Link>
             ))}
           </div>
         </section>
       )}
 
-      {/* Filters */}
-      <section className="flex flex-wrap gap-3 items-center bg-white p-4 rounded-2xl border border-stone-200">
-        <select
-          value={vegFilter}
-          onChange={(e) => setVegFilter(e.target.value as "all" | "veg" | "nonveg")}
-          className="rounded-xl border border-stone-300 px-3 py-2 text-sm min-h-[44px]"
-        >
-          <option value="all">All (Veg & Non-Veg)</option>
-          <option value="veg">Pure Veg</option>
-          <option value="nonveg">Non-Veg</option>
-        </select>
+      {/* Restaurants Near You */}
+      <section className="space-y-3">
+        <h2 className="text-xl font-bold text-stone-900">Restaurants near you</h2>
 
-        <select
-          value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          className="rounded-xl border border-stone-300 px-3 py-2 text-sm min-h-[44px]"
-        >
-          <option value="">All Categories</option>
-          <option value="Thali">Thali</option>
-          <option value="Biryani">Biryani</option>
-          <option value="Breakfast">Breakfast</option>
-          <option value="Curry">Curry</option>
-          <option value="Rice">Rice</option>
-          <option value="Snacks">Snacks</option>
-          <option value="Sweets">Sweets</option>
-        </select>
-
-        <input
-          type="text"
-          value={areaFilter}
-          onChange={(e) => setAreaFilter(e.target.value)}
-          placeholder="Filter by area (e.g. Indiranagar)"
-          className="rounded-xl border border-stone-300 px-3 py-2 text-sm flex-1 min-w-[180px] min-h-[44px]"
-        />
-      </section>
-
-      {/* Dish Grid */}
-      {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <CardSkeleton key={i} />
-          ))}
-        </div>
-      ) : dishes.length === 0 ? (
-        <div className="text-center py-12 bg-white rounded-2xl border border-stone-200">
-          <p className="text-stone-700 font-medium">No dishes match your current filters.</p>
-          <p className="text-sm text-stone-500 mt-1">Try clearing the area or category filter.</p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {dishes.map((d) => (
-            <div
-              key={d.id}
-              className="bg-white rounded-2xl border border-stone-200 p-4 flex flex-col justify-between hover:shadow-sm transition"
-            >
-              <div>
-                {d.photo_url ? (
-                  <img
-                    src={d.photo_url}
-                    alt={d.name}
-                    className="w-full h-40 object-cover rounded-xl mb-3"
-                  />
-                ) : (
-                  <div className="w-full h-32 rounded-xl bg-amber-50 flex items-center justify-center text-brand-700 font-semibold text-sm mb-3">
-                    {d.category}
-                  </div>
-                )}
-                <div className="flex items-start justify-between gap-2">
-                  <Link href={`/dishes/${d.id}`} className="font-bold text-stone-900 hover:text-brand-600">
-                    {d.name}
-                  </Link>
-                  <span
-                    className={`text-xs px-2 py-0.5 rounded-full font-medium shrink-0 ${
-                      d.is_veg ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"
-                    }`}
-                  >
-                    {d.is_veg ? "Veg" : "Non-Veg"}
-                  </span>
-                </div>
-                <p className="text-xs text-stone-600 mt-1 line-clamp-2">{d.description}</p>
-                <div className="mt-2 flex items-center gap-2 text-xs text-stone-500">
-                  <span className="font-medium text-stone-700">{d.chefs.kitchen_name}</span>
-                  <span>•</span>
-                  <span className="flex items-center gap-0.5">
-                    <MapPin className="w-3.5 h-3.5" /> {d.chefs.area}
-                  </span>
-                  {d.chefs.rating_count > 0 && (
-                    <>
-                      <span>•</span>
-                      <span className="flex items-center gap-0.5 text-amber-600 font-medium">
-                        <Star className="w-3.5 h-3.5 fill-amber-500" /> {d.chefs.rating_avg}
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              <div className="mt-4 flex items-center justify-between pt-3 border-t border-stone-100">
-                <span className="text-base font-bold text-stone-900">₹{d.price}</span>
-                <button
-                  onClick={() => handleAdd(d)}
-                  disabled={d.quantity_available <= 0}
-                  className="px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700 disabled:opacity-40 min-h-[44px]"
-                >
-                  {d.quantity_available > 0 ? "Add to Cart" : "Sold Out"}
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Single-chef cart conflict modal */}
-      {conflictDish && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-xl">
-            <h3 className="text-lg font-bold text-stone-900">Start a new order?</h3>
-            <p className="text-sm text-stone-600">
-              Your cart already has items from <strong>{kitchenName}</strong>. You can only order from one kitchen at a time.
-            </p>
-            <div className="flex gap-3">
-              <button
-                onClick={() => setConflictDish(null)}
-                className="flex-1 rounded-xl border border-stone-300 py-2 text-sm font-medium min-h-[44px]"
-              >
-                Keep Current
-              </button>
-              <button
-                onClick={() => {
-                  replaceCartAndAdd({
-                    dish_id: conflictDish.id,
-                    name: conflictDish.name,
-                    price: Number(conflictDish.price),
-                    chef_id: conflictDish.chef_id,
-                    kitchen_name: conflictDish.chefs.kitchen_name,
-                  });
-                  showToast(`Started new order with ${conflictDish.name}.`, "success");
-                  setConflictDish(null);
-                }}
-                className="flex-1 rounded-xl bg-brand-600 text-white py-2 text-sm font-semibold min-h-[44px]"
-              >
-                Start New Order
-              </button>
-            </div>
+        {loading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <CardSkeleton key={i} />
+            ))}
           </div>
-        </div>
-      )}
+        ) : restaurants.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center">
+            <p className="font-semibold text-stone-800">No kitchens found.</p>
+            <p className="text-sm text-stone-500 mt-1">Try another pincode or clear your search.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {restaurants.map((r) => {
+              const isOpen = r.is_open !== false;
+              const eta = (r.prep_time_minutes || 20) + 10;
+              const cardContent = (
+                <div
+                  className={`bg-white rounded-2xl border border-stone-200 overflow-hidden transition ${
+                    isOpen ? "hover:shadow-md cursor-pointer" : "opacity-55 grayscale cursor-not-allowed"
+                  }`}
+                >
+                  {r.cover_url ? (
+                    <img src={r.cover_url} alt={r.kitchen_name} className="w-full h-40 object-cover" />
+                  ) : (
+                    <div className="w-full h-36 bg-gradient-to-br from-amber-100 to-orange-100 flex items-center justify-center text-brand-800 font-bold text-lg px-4 text-center">
+                      {r.kitchen_name}
+                    </div>
+                  )}
+                  <div className="p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="font-bold text-stone-900">{r.kitchen_name}</h3>
+                      <span
+                        className={`text-xs px-2 py-0.5 rounded-full font-semibold shrink-0 ${
+                          isOpen ? "bg-emerald-50 text-emerald-700" : "bg-stone-200 text-stone-600"
+                        }`}
+                      >
+                        {isOpen ? "Open" : "Closed"}
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-stone-500 truncate">
+                      {(r.cuisines && r.cuisines.length > 0 ? r.cuisines : ["Home-cooked"]).join(", ")} • {r.area}
+                    </p>
+
+                    <div className="flex items-center justify-between text-xs text-stone-700 pt-1">
+                      <span className="flex items-center gap-1 font-semibold text-amber-600">
+                        <Star className="w-3.5 h-3.5 fill-amber-500" />
+                        {r.rating_avg || "New"} ({r.rating_count})
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5" /> {eta} mins
+                      </span>
+                      <span>₹{r.price_for_two || 250} for two</span>
+                    </div>
+                  </div>
+                </div>
+              );
+
+              return isOpen ? (
+                <Link key={r.id} href={`/restaurant/${r.id}`}>
+                  {cardContent}
+                </Link>
+              ) : (
+                <div key={r.id}>{cardContent}</div>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

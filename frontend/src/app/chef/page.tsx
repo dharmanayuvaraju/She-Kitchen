@@ -19,14 +19,22 @@ interface ChefProfile {
   rating_count: number;
 }
 
+interface MenuCategory {
+  id: string;
+  name: string;
+  sort_order: number;
+}
+
 interface Dish {
   id: string;
   name: string;
   description: string;
   category: string;
+  category_id?: string;
   is_veg: boolean;
   price: number;
-  quantity_available: number;
+  stock_count: number;
+  sold_out: boolean;
   is_available: boolean;
   photo_url: string;
 }
@@ -39,25 +47,38 @@ interface ChefOrder {
   delivery_area: string;
   placed_at: string;
   profiles?: { full_name: string; phone: string };
-  order_items: { id: string; dish_name_snapshot: string; qty: number }[];
+  order_items: { id: string; dish_name_snapshot: string; price_snapshot: number; qty: number }[];
 }
 
 interface ChefReview {
   id: string;
   stars: number;
   review: string;
-  created_at: string;
   dishes?: { name: string };
   profiles?: { full_name: string };
+}
+
+function playNotificationBeep() {
+  try {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.15);
+  } catch {
+    // ignore audio autoplay restrictions
+  }
 }
 
 export default function ChefPortalPage() {
   const { showToast } = useToast();
   const [chef, setChef] = useState<ChefProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<"orders" | "menu" | "reviews">("orders");
+  const [tab, setTab] = useState<"kanban" | "menu" | "inventory" | "reviews">("kanban");
 
-  // Registration / Resubmission form
+  // Registration / Resubmission
   const [kitchenName, setKitchenName] = useState("");
   const [bio, setBio] = useState("");
   const [fssaiNumber, setFssaiNumber] = useState("");
@@ -70,16 +91,19 @@ export default function ChefPortalPage() {
   // Dashboard & data
   const [stats, setStats] = useState({ today_orders_count: 0, earnings_today: 0, earnings_week: 0, rating_avg: 0, rating_count: 0 });
   const [orders, setOrders] = useState<ChefOrder[]>([]);
+  const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [dishes, setDishes] = useState<Dish[]>([]);
   const [reviews, setReviews] = useState<ChefReview[]>([]);
+  const [restockMap, setRestockMap] = useState<Record<string, number>>({});
 
-  // New dish form
+  // New category & dish
+  const [newCatName, setNewCatName] = useState("");
   const [dishName, setDishName] = useState("");
   const [dishDesc, setDishDesc] = useState("");
-  const [dishCategory, setDishCategory] = useState("Thali");
+  const [dishCategoryId, setDishCategoryId] = useState("");
   const [dishIsVeg, setDishIsVeg] = useState(true);
   const [dishPrice, setDishPrice] = useState("150");
-  const [dishQty, setDishQty] = useState("10");
+  const [dishStock, setDishStock] = useState("10");
   const [dishPhoto, setDishPhoto] = useState<File | null>(null);
 
   const loadChefData = useCallback(async () => {
@@ -94,16 +118,23 @@ export default function ChefPortalPage() {
         setPincode(me.chef.pincode);
 
         if (me.chef.status === "approved") {
-          const [dashRes, ordRes, dishRes, revRes] = await Promise.all([
+          const [dashRes, ordRes, catRes, dishRes, revRes] = await Promise.all([
             apiFetch<typeof stats>("/api/chef/dashboard"),
             apiFetch<{ orders: ChefOrder[] }>("/api/chef/orders"),
+            apiFetch<{ categories: MenuCategory[] }>("/api/chef/categories"),
             apiFetch<{ dishes: Dish[] }>("/api/chef/dishes"),
             apiFetch<{ reviews: ChefReview[] }>("/api/chef/reviews"),
           ]);
           setStats(dashRes);
           setOrders(ordRes.orders);
+          setCategories(catRes.categories);
           setDishes(dishRes.dishes);
           setReviews(revRes.reviews);
+          const initialRestock: Record<string, number> = {};
+          dishRes.dishes.forEach((d) => {
+            initialRestock[d.id] = d.stock_count ?? 0;
+          });
+          setRestockMap(initialRestock);
         }
       }
     } catch (err: unknown) {
@@ -117,26 +148,22 @@ export default function ChefPortalPage() {
     loadChefData();
   }, [loadChefData]);
 
-  // Realtime subscription for incoming & updated orders
   useEffect(() => {
     if (!chef || chef.status !== "approved") return;
     const channel = supabase
       .channel(`chef-orders-${chef.id}`)
       .on(
         "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "orders",
-          filter: `chef_id=eq.${chef.id}`,
-        },
-        () => {
-          showToast("New order update received!", "info");
+        { event: "*", schema: "public", table: "orders", filter: `chef_id=eq.${chef.id}` },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            playNotificationBeep();
+            showToast("New order received!", "success");
+          }
           loadChefData();
         }
       )
       .subscribe();
-
     return () => {
       supabase.removeChannel(channel);
     };
@@ -144,43 +171,23 @@ export default function ChefPortalPage() {
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (kitchenName.trim().length < 2 || fssaiNumber.trim().length < 8) {
-      showToast("Please enter a valid kitchen name and FSSAI number.", "error");
-      return;
-    }
     setSavingKitchen(true);
     try {
       const res = await apiFetch<{ chef: ChefProfile }>("/api/chef/register", {
         method: "POST",
-        body: JSON.stringify({
-          kitchen_name: kitchenName.trim(),
-          bio: bio.trim(),
-          fssai_number: fssaiNumber.trim(),
-          area: area.trim(),
-          pincode: pincode.trim(),
-        }),
+        body: JSON.stringify({ kitchen_name: kitchenName, bio, fssai_number: fssaiNumber, area, pincode }),
       });
       const chefId = res.chef.id;
-
       if (fssaiFile) {
         const path = `${chefId}/fssai_${Date.now()}_${fssaiFile.name}`;
-        const { error } = await supabase.storage.from("verification-docs").upload(path, fssaiFile);
-        if (error) throw error;
-        await apiFetch("/api/chef/docs", {
-          method: "POST",
-          body: JSON.stringify({ doc_type: "fssai", storage_path: path }),
-        });
+        await supabase.storage.from("verification-docs").upload(path, fssaiFile);
+        await apiFetch("/api/chef/docs", { method: "POST", body: JSON.stringify({ doc_type: "fssai", storage_path: path }) });
       }
       if (idFile) {
         const path = `${chefId}/id_proof_${Date.now()}_${idFile.name}`;
-        const { error } = await supabase.storage.from("verification-docs").upload(path, idFile);
-        if (error) throw error;
-        await apiFetch("/api/chef/docs", {
-          method: "POST",
-          body: JSON.stringify({ doc_type: "id_proof", storage_path: path }),
-        });
+        await supabase.storage.from("verification-docs").upload(path, idFile);
+        await apiFetch("/api/chef/docs", { method: "POST", body: JSON.stringify({ doc_type: "id_proof", storage_path: path }) });
       }
-
       showToast("Kitchen submitted for admin verification!", "success");
       loadChefData();
     } catch (err: unknown) {
@@ -193,7 +200,7 @@ export default function ChefPortalPage() {
   const handleOrderAction = async (orderId: string, status: string) => {
     let rejection_reason = "";
     if (status === "rejected") {
-      rejection_reason = window.prompt("Please enter a reason for rejecting this order:") || "";
+      rejection_reason = window.prompt("Reason for rejecting this order:") || "";
       if (!rejection_reason.trim()) return;
     }
     try {
@@ -201,10 +208,26 @@ export default function ChefPortalPage() {
         method: "PATCH",
         body: JSON.stringify({ status, rejection_reason }),
       });
-      showToast(`Order marked as ${status}.`, "success");
+      showToast(`Order moved to ${status.replace(/_/g, " ")}.`, "success");
       loadChefData();
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not update order.", "error");
+    }
+  };
+
+  const handleCreateCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCatName.trim()) return;
+    try {
+      await apiFetch("/api/chef/categories", {
+        method: "POST",
+        body: JSON.stringify({ name: newCatName.trim(), sort_order: categories.length }),
+      });
+      setNewCatName("");
+      showToast("Category created.", "success");
+      loadChefData();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Could not create category.", "error");
     }
   };
 
@@ -215,20 +238,19 @@ export default function ChefPortalPage() {
       let photo_url = "";
       if (dishPhoto) {
         const path = `${chef.id}/${Date.now()}_${dishPhoto.name}`;
-        const { error } = await supabase.storage.from("dish-photos").upload(path, dishPhoto);
-        if (error) throw error;
-        const { data } = supabase.storage.from("dish-photos").getPublicUrl(path);
-        photo_url = data.publicUrl;
+        await supabase.storage.from("dish-photos").upload(path, dishPhoto);
+        photo_url = supabase.storage.from("dish-photos").getPublicUrl(path).data.publicUrl;
       }
+      const catName = categories.find((c) => c.id === dishCategoryId)?.name || "Specials";
       await apiFetch("/api/chef/dishes", {
         method: "POST",
         body: JSON.stringify({
           name: dishName.trim(),
           description: dishDesc.trim(),
-          category: dishCategory,
+          category: catName,
           is_veg: dishIsVeg,
           price: Number(dishPrice),
-          quantity_available: Number(dishQty),
+          quantity_available: Number(dishStock),
           is_available: true,
           photo_url,
         }),
@@ -236,39 +258,31 @@ export default function ChefPortalPage() {
       setDishName("");
       setDishDesc("");
       setDishPhoto(null);
-      showToast("Dish added to your menu!", "success");
+      showToast("Dish added!", "success");
       loadChefData();
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not add dish.", "error");
     }
   };
 
-  const toggleDishAvailability = async (d: Dish) => {
+  const handleBulkRestock = async () => {
     try {
-      await apiFetch(`/api/chef/dishes/${d.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ is_available: !d.is_available }),
+      await apiFetch("/api/chef/inventory/restock", {
+        method: "POST",
+        body: JSON.stringify({
+          items: Object.entries(restockMap).map(([dish_id, new_stock]) => ({ dish_id, new_stock })),
+          reason: "Bulk restock",
+        }),
       });
-      showToast(`${d.name} is now ${!d.is_available ? "available" : "hidden"}.`, "success");
+      showToast("Inventory updated!", "success");
       loadChefData();
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Update failed.", "error");
-    }
-  };
-
-  const deleteDish = async (dishId: string) => {
-    try {
-      await apiFetch(`/api/chef/dishes/${dishId}`, { method: "DELETE" });
-      showToast("Dish deleted.", "info");
-      loadChefData();
-    } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Delete failed.", "error");
+      showToast(err instanceof Error ? err.message : "Restock failed.", "error");
     }
   };
 
   if (loading) return <ListSkeleton rows={4} />;
 
-  // Pending or Rejected or Unregistered state
   if (!chef || chef.status === "pending" || chef.status === "rejected") {
     return (
       <div className="max-w-xl mx-auto space-y-6">
@@ -276,91 +290,29 @@ export default function ChefPortalPage() {
           <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 space-y-2">
             <h1 className="text-xl font-bold text-amber-900">Verification in Progress</h1>
             <p className="text-sm text-amber-800">
-              Your kitchen <strong>{chef.kitchen_name}</strong> is currently under review. Our team is checking your
-              FSSAI licence ({chef.fssai_number}) and ID proof. Until approved, your kitchen is hidden from customers.
+              Your kitchen <strong>{chef.kitchen_name}</strong> is under review. Until approved, it is hidden from customers.
             </p>
           </div>
         )}
-
         {chef?.status === "rejected" && (
           <div className="bg-red-50 border border-red-200 rounded-2xl p-6 space-y-2">
             <h1 className="text-xl font-bold text-red-900">Verification Rejected</h1>
-            <p className="text-sm text-red-800">
-              <strong>Reason:</strong> {chef.rejection_reason}
-            </p>
-            <p className="text-xs text-red-700">Please update your details or documents below and resubmit.</p>
+            <p className="text-sm text-red-800"><strong>Reason:</strong> {chef.rejection_reason}</p>
           </div>
         )}
-
         {(!chef || chef.status === "rejected") && (
-          <form onSubmit={handleRegisterSubmit} className="bg-white rounded-2xl border border-stone-200 p-6 space-y-4">
-            <h2 className="text-lg font-bold">
-              {chef ? "Resubmit Kitchen Details" : "Register Your Home Kitchen"}
-            </h2>
-            <div>
-              <label className="block text-sm font-medium mb-1">Kitchen Name</label>
-              <input
-                type="text"
-                value={kitchenName}
-                onChange={(e) => setKitchenName(e.target.value)}
-                required
-                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">Bio</label>
-              <textarea
-                value={bio}
-                onChange={(e) => setBio(e.target.value)}
-                rows={2}
-                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">FSSAI Number</label>
-              <input
-                type="text"
-                value={fssaiNumber}
-                onChange={(e) => setFssaiNumber(e.target.value)}
-                required
-                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
-              />
-            </div>
+          <form onSubmit={handleRegisterSubmit} className="bg-white rounded-2xl border p-6 space-y-4">
+            <h2 className="text-lg font-bold">{chef ? "Resubmit Kitchen" : "Register Your Home Kitchen"}</h2>
+            <input type="text" value={kitchenName} onChange={(e) => setKitchenName(e.target.value)} placeholder="Kitchen Name" required className="w-full rounded-xl border px-3 py-2 text-sm" />
+            <textarea value={bio} onChange={(e) => setBio(e.target.value)} placeholder="Bio" rows={2} className="w-full rounded-xl border px-3 py-2 text-sm" />
+            <input type="text" value={fssaiNumber} onChange={(e) => setFssaiNumber(e.target.value)} placeholder="FSSAI Number" required className="w-full rounded-xl border px-3 py-2 text-sm" />
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm font-medium mb-1">Area</label>
-                <input
-                  type="text"
-                  value={area}
-                  onChange={(e) => setArea(e.target.value)}
-                  required
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Pincode</label>
-                <input
-                  type="text"
-                  value={pincode}
-                  onChange={(e) => setPincode(e.target.value)}
-                  required
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
-                />
-              </div>
+              <input type="text" value={area} onChange={(e) => setArea(e.target.value)} placeholder="Area" required className="rounded-xl border px-3 py-2 text-sm" />
+              <input type="text" value={pincode} onChange={(e) => setPincode(e.target.value)} placeholder="Pincode" required className="rounded-xl border px-3 py-2 text-sm" />
             </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">FSSAI Licence Document</label>
-              <input type="file" onChange={(e) => setFssaiFile(e.target.files?.[0] || null)} className="text-sm" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1">ID Proof Document</label>
-              <input type="file" onChange={(e) => setIdFile(e.target.files?.[0] || null)} className="text-sm" />
-            </div>
-            <button
-              type="submit"
-              disabled={savingKitchen}
-              className="w-full rounded-xl bg-brand-600 text-white font-semibold py-2.5 hover:bg-brand-700 min-h-[44px]"
-            >
+            <input type="file" onChange={(e) => setFssaiFile(e.target.files?.[0] || null)} className="text-sm" />
+            <input type="file" onChange={(e) => setIdFile(e.target.files?.[0] || null)} className="text-sm" />
+            <button type="submit" disabled={savingKitchen} className="w-full rounded-xl bg-brand-600 text-white font-semibold py-2.5 min-h-[44px]">
               {savingKitchen ? "Submitting..." : "Submit for Verification"}
             </button>
           </form>
@@ -369,173 +321,165 @@ export default function ChefPortalPage() {
     );
   }
 
+  const waitingCount = orders.filter((o) => o.status === "placed").length;
+  const lowStockDishes = dishes.filter((d) => (d.stock_count ?? 0) <= 5);
+
+  const kanbanColumns = [
+    { title: "Received", statuses: ["placed", "accepted"] },
+    { title: "Preparing", statuses: ["preparing"] },
+    { title: "Out for delivery", statuses: ["ready", "out_for_delivery"] },
+    { title: "Delivered", statuses: ["delivered"] },
+  ];
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-bold text-stone-900">{chef.kitchen_name}</h1>
-          <p className="text-sm text-stone-500">{chef.area} • Rating {stats.rating_avg} ★ ({stats.rating_count})</p>
-        </div>
+      <div>
+        <h1 className="text-2xl font-bold text-stone-900">{chef.kitchen_name}</h1>
+        <p className="text-sm text-stone-500">{chef.area} • Rating {stats.rating_avg} ★ ({stats.rating_count})</p>
       </div>
 
-      {/* Stats */}
+      {/* Dashboard Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-white rounded-2xl border border-stone-200 p-4">
+        <div className="bg-white rounded-2xl border p-4">
           <p className="text-xs text-stone-500">Today&apos;s Orders</p>
           <p className="text-2xl font-bold mt-1">{stats.today_orders_count}</p>
         </div>
-        <div className="bg-white rounded-2xl border border-stone-200 p-4">
-          <p className="text-xs text-stone-500">Earnings Today</p>
+        <div className="bg-white rounded-2xl border p-4">
+          <p className="text-xs text-stone-500">Today&apos;s Earnings</p>
           <p className="text-2xl font-bold mt-1">₹{stats.earnings_today}</p>
         </div>
-        <div className="bg-white rounded-2xl border border-stone-200 p-4">
-          <p className="text-xs text-stone-500">Earnings This Week</p>
-          <p className="text-2xl font-bold mt-1">₹{stats.earnings_week}</p>
+        <div className="bg-white rounded-2xl border p-4">
+          <p className="text-xs text-stone-500">Orders Waiting</p>
+          <p className="text-2xl font-bold mt-1 text-brand-600">{waitingCount}</p>
         </div>
-        <div className="bg-white rounded-2xl border border-stone-200 p-4">
+        <div className="bg-white rounded-2xl border p-4">
           <p className="text-xs text-stone-500">Average Rating</p>
           <p className="text-2xl font-bold mt-1">{stats.rating_avg} ★</p>
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-2 border-b border-stone-200 pb-2">
-        {(["orders", "menu", "reviews"] as const).map((t) => (
+      <div className="flex flex-wrap gap-2 border-b border-stone-200 pb-2">
+        {(
+          [
+            ["kanban", "Live Orders"],
+            ["menu", "Menu"],
+            ["inventory", `Inventory (${lowStockDishes.length} low)`],
+            ["reviews", "Reviews"],
+          ] as const
+        ).map(([id, label]) => (
           <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`px-4 py-2 rounded-xl text-sm font-semibold capitalize min-h-[44px] ${
-              tab === t ? "bg-brand-600 text-white" : "bg-white border border-stone-200 text-stone-700"
+            key={id}
+            onClick={() => setTab(id)}
+            className={`px-4 py-2 rounded-xl text-sm font-semibold min-h-[44px] ${
+              tab === id ? "bg-brand-600 text-white" : "bg-white border border-stone-200 text-stone-700"
             }`}
           >
-            {t}
+            {label}
           </button>
         ))}
       </div>
 
-      {tab === "orders" && (
-        <div className="space-y-3">
-          {orders.length === 0 ? (
-            <p className="bg-white p-6 rounded-2xl border text-center text-stone-500 text-sm">
-              No orders yet. New orders will appear here live.
-            </p>
-          ) : (
-            orders.map((o) => (
-              <div key={o.id} className="bg-white rounded-2xl border border-stone-200 p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="font-bold">{o.profiles?.full_name || "Customer"}</p>
-                    <p className="text-xs text-stone-500">{o.delivery_address}, {o.delivery_area}</p>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 capitalize">
-                    {o.status}
+      {/* Kora-style Live Orders Kanban */}
+      {tab === "kanban" && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          {kanbanColumns.map((col) => {
+            const colOrders = orders.filter((o) => col.statuses.includes(o.status));
+            return (
+              <div key={col.title} className="bg-stone-100 rounded-2xl p-3 space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <h2 className="font-bold text-sm text-stone-800">{col.title}</h2>
+                  <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-white text-stone-700">
+                    {colOrders.length}
                   </span>
                 </div>
-                <p className="text-sm text-stone-700">
-                  {o.order_items.map((i) => `${i.dish_name_snapshot} ×${i.qty}`).join(", ")} — <strong>₹{o.total_amount}</strong>
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {o.status === "placed" && (
-                    <>
-                      <button
-                        onClick={() => handleOrderAction(o.id, "accepted")}
-                        className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold min-h-[44px]"
-                      >
-                        Accept
-                      </button>
-                      <button
-                        onClick={() => handleOrderAction(o.id, "rejected")}
-                        className="px-4 py-2 rounded-xl bg-red-600 text-white text-xs font-semibold min-h-[44px]"
-                      >
-                        Reject
-                      </button>
-                    </>
-                  )}
-                  {o.status === "accepted" && (
-                    <button
-                      onClick={() => handleOrderAction(o.id, "preparing")}
-                      className="px-4 py-2 rounded-xl bg-brand-600 text-white text-xs font-semibold min-h-[44px]"
-                    >
-                      Mark Preparing
-                    </button>
-                  )}
-                  {o.status === "preparing" && (
-                    <button
-                      onClick={() => handleOrderAction(o.id, "ready")}
-                      className="px-4 py-2 rounded-xl bg-brand-600 text-white text-xs font-semibold min-h-[44px]"
-                    >
-                      Mark Ready
-                    </button>
-                  )}
-                  {o.status === "ready" && (
-                    <button
-                      onClick={() => handleOrderAction(o.id, "delivered")}
-                      className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold min-h-[44px]"
-                    >
-                      Mark Delivered
-                    </button>
-                  )}
-                </div>
+                {colOrders.length === 0 ? (
+                  <p className="text-xs text-stone-400 text-center py-6">No orders</p>
+                ) : (
+                  colOrders.map((o) => (
+                    <div key={o.id} className="bg-white rounded-xl border border-stone-200 p-3 space-y-2 shadow-sm">
+                      <div className="flex justify-between text-xs text-stone-500">
+                        <span className="font-bold text-stone-900">#{o.id.slice(0, 6)}</span>
+                        <span>{new Date(o.placed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                      </div>
+                      <p className="text-xs font-semibold text-stone-800">
+                        {o.profiles?.full_name} • {o.profiles?.phone}
+                      </p>
+                      <p className="text-[11px] text-stone-500">{o.delivery_address}</p>
+                      <div className="text-xs text-stone-700 border-t pt-2 space-y-0.5">
+                        {o.order_items.map((i) => (
+                          <div key={i.id} className="flex justify-between">
+                            <span>{i.dish_name_snapshot} ×{i.qty}</span>
+                            <span>₹{i.price_snapshot * i.qty}</span>
+                          </div>
+                        ))}
+                        <div className="flex justify-between font-bold pt-1">
+                          <span>Total</span>
+                          <span>₹{o.total_amount}</span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {o.status === "placed" && (
+                          <>
+                            <button onClick={() => handleOrderAction(o.id, "preparing")} className="flex-1 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold min-h-[44px]">
+                              Accept
+                            </button>
+                            <button onClick={() => handleOrderAction(o.id, "rejected")} className="flex-1 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold min-h-[44px]">
+                              Reject
+                            </button>
+                          </>
+                        )}
+                        {o.status === "accepted" && (
+                          <button onClick={() => handleOrderAction(o.id, "preparing")} className="w-full py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold min-h-[44px]">
+                            Mark Preparing
+                          </button>
+                        )}
+                        {o.status === "preparing" && (
+                          <button onClick={() => handleOrderAction(o.id, "out_for_delivery")} className="w-full py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold min-h-[44px]">
+                            Out for delivery
+                          </button>
+                        )}
+                        {(o.status === "ready" || o.status === "out_for_delivery") && (
+                          <button onClick={() => handleOrderAction(o.id, "delivered")} className="w-full py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold min-h-[44px]">
+                            Mark Delivered
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
-            ))
-          )}
+            );
+          })}
         </div>
       )}
 
       {tab === "menu" && (
         <div className="space-y-6">
-          <form onSubmit={handleAddDish} className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4">
-            <h2 className="font-bold text-lg">Add New Dish</h2>
+          <form onSubmit={handleCreateCategory} className="bg-white rounded-2xl border p-4 flex gap-3">
+            <input type="text" value={newCatName} onChange={(e) => setNewCatName(e.target.value)} placeholder="New category (e.g. Thalis)" className="flex-1 rounded-xl border px-3 py-2 text-sm" />
+            <button type="submit" className="px-4 py-2 rounded-xl bg-stone-900 text-white text-sm font-semibold min-h-[44px]">
+              Add Category
+            </button>
+          </form>
+
+          <form onSubmit={handleAddDish} className="bg-white rounded-2xl border p-5 space-y-4">
+            <h2 className="font-bold text-lg">Add Dish</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input
-                type="text"
-                placeholder="Dish name"
-                value={dishName}
-                onChange={(e) => setDishName(e.target.value)}
-                required
-                className="rounded-xl border border-stone-300 px-3 py-2 text-sm"
-              />
-              <select
-                value={dishCategory}
-                onChange={(e) => setDishCategory(e.target.value)}
-                className="rounded-xl border border-stone-300 px-3 py-2 text-sm"
-              >
-                <option value="Thali">Thali</option>
-                <option value="Biryani">Biryani</option>
-                <option value="Breakfast">Breakfast</option>
-                <option value="Curry">Curry</option>
-                <option value="Rice">Rice</option>
-                <option value="Snacks">Snacks</option>
-                <option value="Sweets">Sweets</option>
+              <input type="text" placeholder="Dish name" value={dishName} onChange={(e) => setDishName(e.target.value)} required className="rounded-xl border px-3 py-2 text-sm" />
+              <select value={dishCategoryId} onChange={(e) => setDishCategoryId(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
+                <option value="">Select category</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
               </select>
-              <input
-                type="number"
-                placeholder="Price (₹)"
-                value={dishPrice}
-                onChange={(e) => setDishPrice(e.target.value)}
-                required
-                className="rounded-xl border border-stone-300 px-3 py-2 text-sm"
-              />
-              <input
-                type="number"
-                placeholder="Quantity available"
-                value={dishQty}
-                onChange={(e) => setDishQty(e.target.value)}
-                required
-                className="rounded-xl border border-stone-300 px-3 py-2 text-sm"
-              />
+              <input type="number" placeholder="Price (₹)" value={dishPrice} onChange={(e) => setDishPrice(e.target.value)} required className="rounded-xl border px-3 py-2 text-sm" />
+              <input type="number" placeholder="Stock count" value={dishStock} onChange={(e) => setDishStock(e.target.value)} required className="rounded-xl border px-3 py-2 text-sm" />
             </div>
-            <textarea
-              placeholder="Short description"
-              value={dishDesc}
-              onChange={(e) => setDishDesc(e.target.value)}
-              rows={2}
-              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
-            />
+            <textarea placeholder="Description" value={dishDesc} onChange={(e) => setDishDesc(e.target.value)} rows={2} className="w-full rounded-xl border px-3 py-2 text-sm" />
             <div className="flex flex-wrap items-center gap-4">
               <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={dishIsVeg} onChange={(e) => setDishIsVeg(e.target.checked)} />
-                Pure Veg
+                <input type="checkbox" checked={dishIsVeg} onChange={(e) => setDishIsVeg(e.target.checked)} /> Pure Veg
               </label>
               <input type="file" accept="image/*" onChange={(e) => setDishPhoto(e.target.files?.[0] || null)} className="text-sm" />
             </div>
@@ -543,30 +487,33 @@ export default function ChefPortalPage() {
               Add Dish
             </button>
           </form>
+        </div>
+      )}
 
-          <div className="space-y-3">
+      {tab === "inventory" && (
+        <div className="bg-white rounded-2xl border p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-bold text-lg">Bulk Restock</h2>
+            <button onClick={handleBulkRestock} className="px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold min-h-[44px]">
+              Save All Stock
+            </button>
+          </div>
+          <div className="divide-y">
             {dishes.map((d) => (
-              <div key={d.id} className="bg-white rounded-2xl border border-stone-200 p-4 flex items-center justify-between gap-4">
+              <div key={d.id} className="py-3 flex items-center justify-between gap-4">
                 <div>
-                  <p className="font-bold">{d.name} — ₹{d.price}</p>
-                  <p className="text-xs text-stone-500">{d.category} • {d.quantity_available} left</p>
+                  <p className="font-semibold text-sm">{d.name}</p>
+                  <p className="text-xs text-stone-500">
+                    {(d.stock_count ?? 0) <= 5 ? "Low stock" : "In stock"}
+                  </p>
                 </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => toggleDishAvailability(d)}
-                    className={`px-3 py-2 rounded-xl text-xs font-semibold min-h-[44px] ${
-                      d.is_available ? "bg-emerald-50 text-emerald-700" : "bg-stone-100 text-stone-600"
-                    }`}
-                  >
-                    {d.is_available ? "Available" : "Hidden"}
-                  </button>
-                  <button
-                    onClick={() => deleteDish(d.id)}
-                    className="px-3 py-2 rounded-xl bg-red-50 text-red-700 text-xs font-semibold min-h-[44px]"
-                  >
-                    Delete
-                  </button>
-                </div>
+                <input
+                  type="number"
+                  min={0}
+                  value={restockMap[d.id] ?? 0}
+                  onChange={(e) => setRestockMap((prev) => ({ ...prev, [d.id]: Number(e.target.value) }))}
+                  className="w-24 rounded-xl border px-3 py-2 text-sm text-center"
+                />
               </div>
             ))}
           </div>
@@ -579,7 +526,7 @@ export default function ChefPortalPage() {
             <p className="bg-white p-6 rounded-2xl border text-center text-stone-500 text-sm">No reviews yet.</p>
           ) : (
             reviews.map((r) => (
-              <div key={r.id} className="bg-white rounded-2xl border border-stone-200 p-4">
+              <div key={r.id} className="bg-white rounded-2xl border p-4">
                 <div className="flex justify-between text-sm">
                   <span className="font-semibold">{r.dishes?.name} • {r.profiles?.full_name}</span>
                   <span className="text-amber-600 font-bold">★ {r.stars}/5</span>

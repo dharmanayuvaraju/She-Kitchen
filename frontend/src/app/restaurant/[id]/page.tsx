@@ -1,0 +1,264 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { useParams } from "next/navigation";
+import Link from "next/link";
+import { Star, MapPin, Clock, ShoppingBag, ArrowLeft } from "lucide-react";
+import { apiFetch } from "@/lib/api";
+import { useCart } from "@/components/CartProvider";
+import { useToast } from "@/components/ToastProvider";
+import { ListSkeleton } from "@/components/Skeleton";
+
+interface Dish {
+  id: string;
+  chef_id: string;
+  name: string;
+  description: string;
+  is_veg: boolean;
+  price: number;
+  stock_count: number;
+  sold_out: boolean;
+  photo_url: string;
+}
+
+interface CategoryGroup {
+  id: string;
+  name: string;
+  dishes: Dish[];
+}
+
+interface Restaurant {
+  id: string;
+  kitchen_name: string;
+  bio: string;
+  area: string;
+  pincode: string;
+  rating_avg: number;
+  rating_count: number;
+  cover_url?: string;
+  delivery_fee?: number;
+  min_order?: number;
+  prep_time_minutes?: number;
+}
+
+export default function RestaurantPage() {
+  const { id } = useParams<{ id: string }>();
+  const { items, addItem, replaceCartAndAdd, updateQty, kitchenName, totalCount, totalAmount } = useCart();
+  const { showToast } = useToast();
+
+  const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
+  const [categories, setCategories] = useState<CategoryGroup[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [conflictDish, setConflictDish] = useState<Dish | null>(null);
+
+  useEffect(() => {
+    apiFetch<{ restaurant: Restaurant; categories: CategoryGroup[] }>(`/api/customer/restaurants/${id}`)
+      .then((res) => {
+        setRestaurant(res.restaurant);
+        setCategories(res.categories);
+      })
+      .catch((err) => showToast(err.message, "error"))
+      .finally(() => setLoading(false));
+  }, [id, showToast]);
+
+  const getQty = (dishId: string) => items.find((i) => i.dish_id === dishId)?.qty || 0;
+
+  const handleAdd = (d: Dish) => {
+    if (!restaurant) return;
+    const res = addItem({
+      dish_id: d.id,
+      name: d.name,
+      price: Number(d.price),
+      chef_id: restaurant.id,
+      kitchen_name: restaurant.kitchen_name,
+      delivery_fee: Number(restaurant.delivery_fee ?? 30),
+    });
+    if (res.conflict) setConflictDish(d);
+    else showToast(`Added ${d.name} to cart.`, "success");
+  };
+
+  if (loading) return <ListSkeleton rows={5} />;
+  if (!restaurant) {
+    return (
+      <div className="bg-white rounded-2xl border p-8 text-center">
+        <p className="font-semibold">Restaurant not found.</p>
+        <Link href="/" className="text-brand-600 text-sm mt-2 inline-block">
+          Back to restaurants
+        </Link>
+      </div>
+    );
+  }
+
+  const eta = (restaurant.prep_time_minutes || 20) + 10;
+
+  return (
+    <div className="space-y-6 pb-24">
+      <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-stone-600 hover:text-stone-900 min-h-[44px]">
+        <ArrowLeft className="w-4 h-4" /> All restaurants
+      </Link>
+
+      {/* Banner */}
+      <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden">
+        {restaurant.cover_url ? (
+          <img src={restaurant.cover_url} alt={restaurant.kitchen_name} className="w-full h-48 object-cover" />
+        ) : (
+          <div className="w-full h-36 bg-gradient-to-r from-brand-600 to-amber-500 flex items-end p-6 text-white">
+            <h1 className="text-2xl font-bold">{restaurant.kitchen_name}</h1>
+          </div>
+        )}
+        <div className="p-5 space-y-2">
+          {restaurant.cover_url && <h1 className="text-2xl font-bold text-stone-900">{restaurant.kitchen_name}</h1>}
+          <p className="text-sm text-stone-600">{restaurant.bio}</p>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-stone-700 pt-1">
+            <span className="flex items-center gap-1 font-semibold text-amber-600">
+              <Star className="w-4 h-4 fill-amber-500" /> {restaurant.rating_avg || "New"} ({restaurant.rating_count})
+            </span>
+            <span className="flex items-center gap-1">
+              <MapPin className="w-4 h-4" /> {restaurant.area}
+            </span>
+            <span className="flex items-center gap-1">
+              <Clock className="w-4 h-4" /> {eta} mins
+            </span>
+            <span>Min order: ₹{restaurant.min_order || 0}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Sticky Category Tabs */}
+      {categories.length > 0 && (
+        <div className="sticky top-16 z-30 bg-stone-50/95 backdrop-blur py-2 flex gap-2 overflow-x-auto border-b border-stone-200">
+          {categories.map((cat) => (
+            <a
+              key={cat.id}
+              href={`#cat-${cat.id}`}
+              className="px-4 py-2 rounded-full bg-white border border-stone-200 text-xs font-semibold text-stone-800 whitespace-nowrap min-h-[44px] flex items-center"
+            >
+              {cat.name} ({cat.dishes.length})
+            </a>
+          ))}
+        </div>
+      )}
+
+      {/* Menu by Category */}
+      <div className="space-y-8">
+        {categories.map((cat) => (
+          <section key={cat.id} id={`cat-${cat.id}`} className="space-y-3">
+            <h2 className="text-lg font-bold text-stone-900">{cat.name}</h2>
+            <div className="space-y-3">
+              {cat.dishes.map((d) => {
+                const qty = getQty(d.id);
+                const isSoldOut = d.sold_out || d.stock_count <= 0;
+                return (
+                  <div
+                    key={d.id}
+                    className={`bg-white rounded-2xl border border-stone-200 p-4 flex items-center justify-between gap-4 ${
+                      isSoldOut ? "opacity-60" : ""
+                    }`}
+                  >
+                    <div className="flex-1 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`w-3 h-3 rounded-sm border ${
+                            d.is_veg ? "border-emerald-600 bg-emerald-600" : "border-red-600 bg-red-600"
+                          }`}
+                        />
+                        <h3 className="font-bold text-stone-900">{d.name}</h3>
+                      </div>
+                      <p className="font-semibold text-sm text-stone-800">₹{d.price}</p>
+                      {d.description && <p className="text-xs text-stone-500">{d.description}</p>}
+                    </div>
+
+                    <div className="flex flex-col items-end gap-2">
+                      {d.photo_url && (
+                        <img src={d.photo_url} alt={d.name} className="w-20 h-20 object-cover rounded-xl" />
+                      )}
+                      {isSoldOut ? (
+                        <span className="px-3 py-2 rounded-xl bg-stone-200 text-stone-600 text-xs font-bold min-h-[44px] flex items-center">
+                          Sold Out
+                        </span>
+                      ) : qty > 0 ? (
+                        <div className="flex items-center gap-2 bg-brand-50 border border-brand-200 rounded-xl px-1">
+                          <button
+                            onClick={() => updateQty(d.id, qty - 1)}
+                            className="w-10 h-11 font-bold text-brand-700"
+                          >
+                            -
+                          </button>
+                          <span className="font-bold text-sm w-5 text-center">{qty}</span>
+                          <button
+                            onClick={() => updateQty(d.id, qty + 1)}
+                            className="w-10 h-11 font-bold text-brand-700"
+                          >
+                            +
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => handleAdd(d)}
+                          className="px-5 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700 min-h-[44px]"
+                        >
+                          Add
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ))}
+      </div>
+
+      {/* Sticky Bottom Bar */}
+      {totalCount > 0 && (
+        <div className="fixed bottom-4 left-4 right-4 z-40 max-w-3xl mx-auto">
+          <Link
+            href="/cart"
+            className="flex items-center justify-between bg-brand-600 text-white rounded-2xl px-5 py-3.5 shadow-lg hover:bg-brand-700 min-h-[52px]"
+          >
+            <span className="font-semibold text-sm">
+              {totalCount} item{totalCount > 1 ? "s" : ""} • ₹{totalAmount.toFixed(2)}
+            </span>
+            <span className="flex items-center gap-1.5 font-bold text-sm">
+              <ShoppingBag className="w-4 h-4" /> View Cart
+            </span>
+          </Link>
+        </div>
+      )}
+
+      {/* Single-restaurant conflict modal */}
+      {conflictDish && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 space-y-4">
+            <h3 className="text-lg font-bold">Start a new order?</h3>
+            <p className="text-sm text-stone-600">
+              Your cart has items from <strong>{kitchenName}</strong>. Clear it and add {conflictDish.name}?
+            </p>
+            <div className="flex gap-3">
+              <button onClick={() => setConflictDish(null)} className="flex-1 rounded-xl border py-2 text-sm min-h-[44px]">
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  replaceCartAndAdd({
+                    dish_id: conflictDish.id,
+                    name: conflictDish.name,
+                    price: Number(conflictDish.price),
+                    chef_id: restaurant.id,
+                    kitchen_name: restaurant.kitchen_name,
+                    delivery_fee: Number(restaurant.delivery_fee ?? 30),
+                  });
+                  showToast(`Started new order with ${conflictDish.name}.`, "success");
+                  setConflictDish(null);
+                }}
+                className="flex-1 rounded-xl bg-brand-600 text-white py-2 text-sm font-semibold min-h-[44px]"
+              >
+                Start New Order
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

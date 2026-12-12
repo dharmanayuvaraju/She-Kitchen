@@ -9,14 +9,17 @@ export interface CartItem {
   qty: number;
   chef_id: string;
   kitchen_name: string;
+  delivery_fee?: number;
 }
 
 interface CartContextValue {
   items: CartItem[];
   chefId: string | null;
   kitchenName: string | null;
+  deliveryFee: number;
   addItem: (item: Omit<CartItem, "qty">) => { conflict: boolean };
   replaceCartAndAdd: (item: Omit<CartItem, "qty">) => void;
+  replaceCartWithItems: (newItems: CartItem[]) => void;
   updateQty: (dishId: string, qty: number) => void;
   clearCart: () => void;
   totalAmount: number;
@@ -36,6 +39,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const chefId = items.length > 0 ? items[0].chef_id : null;
   const kitchenName = items.length > 0 ? items[0].kitchen_name : null;
+  const deliveryFee = items.length > 0 ? Number(items[0].delivery_fee ?? 30) : 0;
 
   const addItem = (item: Omit<CartItem, "qty">) => {
     if (chefId && chefId !== item.chef_id) {
@@ -55,6 +59,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const replaceCartAndAdd = (item: Omit<CartItem, "qty">) => {
     setItems([{ ...item, qty: 1 }]);
+  };
+
+  const replaceCartWithItems = (newItems: CartItem[]) => {
+    setItems(newItems);
   };
 
   const updateQty = (dishId: string, qty: number) => {
@@ -78,8 +86,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         items,
         chefId,
         kitchenName,
+        deliveryFee,
         addItem,
         replaceCartAndAdd,
+        replaceCartWithItems,
         updateQty,
         clearCart,
         totalAmount,
