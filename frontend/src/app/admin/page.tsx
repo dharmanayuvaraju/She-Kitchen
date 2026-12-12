@@ -33,6 +33,10 @@ interface VerificationChef {
 interface UserProfile {
   id: string;
   full_name: string;
+  email?: string;
+  phone?: string;
+  email_verified?: boolean;
+  phone_verified?: boolean;
   role: string;
   area: string;
   is_disabled: boolean;
@@ -117,6 +121,18 @@ export default function AdminPortalPage() {
         body: JSON.stringify({ is_disabled: !u.is_disabled }),
       });
       showToast(`User ${!u.is_disabled ? "disabled" : "enabled"}.`, "success");
+      loadAll();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Action failed.", "error");
+    }
+  };
+
+  const forceReverify = async (u: UserProfile) => {
+    try {
+      await apiFetch(`/api/admin/users/${u.id}/force-reverify`, {
+        method: "POST",
+      });
+      showToast("Re-verification forced for user.", "info");
       loadAll();
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Action failed.", "error");
@@ -249,19 +265,31 @@ export default function AdminPortalPage() {
       {tab === "users" && (
         <div className="space-y-2">
           {users.map((u) => (
-            <div key={u.id} className="bg-white rounded-2xl border p-4 flex items-center justify-between">
+            <div key={u.id} className="bg-white rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <p className="font-semibold">{u.full_name || "Unnamed"} ({u.role})</p>
+                <p className="text-xs text-stone-600">
+                  {u.email || "No email"} ({u.email_verified ? "Verified" : "Unverified"}) •{" "}
+                  {u.phone || "No phone"} ({u.phone_verified ? "Verified" : "Unverified"})
+                </p>
                 <p className="text-xs text-stone-500">{u.area}</p>
               </div>
-              <button
-                onClick={() => toggleUserDisabled(u)}
-                className={`px-4 py-2 rounded-xl text-xs font-semibold min-h-[44px] ${
-                  u.is_disabled ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"
-                }`}
-              >
-                {u.is_disabled ? "Enable" : "Disable"}
-              </button>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => forceReverify(u)}
+                  className="px-3 py-2 rounded-xl border border-stone-300 text-xs font-semibold min-h-[44px]"
+                >
+                  Force Re-verify
+                </button>
+                <button
+                  onClick={() => toggleUserDisabled(u)}
+                  className={`px-4 py-2 rounded-xl text-xs font-semibold min-h-[44px] ${
+                    u.is_disabled ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"
+                  }`}
+                >
+                  {u.is_disabled ? "Enable" : "Disable"}
+                </button>
+              </div>
             </div>
           ))}
         </div>

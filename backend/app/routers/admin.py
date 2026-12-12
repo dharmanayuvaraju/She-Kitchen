@@ -96,6 +96,30 @@ def toggle_user_disabled(
     return {"user": res.data[0]}
 
 
+@router.post("/users/{user_id}/force-reverify")
+def force_user_reverify(
+    user_id: str,
+    user: CurrentUser = Depends(require_roles("admin")),
+):
+    sb = get_supabase_admin()
+    try:
+        sb.auth.admin.update_user_by_id(
+            user_id,
+            {"email_confirm": False, "phone_confirm": False},
+        )
+    except Exception:
+        pass
+    res = (
+        sb.table("profiles")
+        .update({"email_verified": False, "phone_verified": False})
+        .eq("id", user_id)
+        .execute()
+    )
+    if not res.data:
+        raise HTTPException(status_code=404, detail="User not found.")
+    return {"user": res.data[0]}
+
+
 @router.get("/orders")
 def list_all_orders(
     status: str = Query(default=""),
