@@ -193,6 +193,11 @@ def create_dish(body: DishIn, user: CurrentUser = Depends(require_roles("chef"))
     chef = _get_chef_for_user(user.id)
     if not chef:
         raise HTTPException(status_code=404, detail="Kitchen profile not found.")
+    if chef["status"] != "approved":
+        raise HTTPException(
+            status_code=403,
+            detail="Your kitchen must be approved by an admin before publishing dishes.",
+        )
     sb = get_supabase_admin()
     res = (
         sb.table("dishes")
