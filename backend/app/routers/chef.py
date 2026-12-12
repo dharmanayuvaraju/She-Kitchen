@@ -1,0 +1,332 @@
+from datetime import datetime, timedelta, timezone
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from app.auth import CurrentUser, require_roles
+from app.db import get_supabase_admin
+
+router = APIRouter(prefix="/api/chef", tags=["chef"])
+
+
+class ChefSignupIn(BaseModel):
+    kitchen_name: str = Field(..., min_length=2, max_length=100)
+    bio: str = Field(default="", max_length=500)
+    fssai_number: str = Field(..., min_length=8, max_length=30)
+    area: str = Field(..., min_length=2, max_length=80)
+    pincode: str = Field(..., min_length=4, max_length=12)
+
+
+class VerificationDocIn(BaseModel):
+    doc_type: str = Field(..., pattern="^(fssai|id_proof)$")
+    storage_path: str = Field(..., min_length=3)
+
+
+class DishIn(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
+    description: str = Field(default="", max_length=400)
+    category: str = Field(..., min_length=2, max_length=50)
+    is_veg: bool = True
+    price: float = Field(..., gt=0)
+    quantity_available: int = Field(..., ge=0)
+    is_available: bool = True
+    photo_url: str = ""
+
+
+class DishUpdateIn(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    category: str | None = None
+    is_veg: bool | None = None
+    price: float | None = Field(default=None, gt=0)
+    quantity_available: int | None = Field(default=None, ge=0)
+    is_available: bool | None = None
+    photo_url: str | None = None
+
+
+class OrderStatusUpdateIn(BaseModel):
+    status: str = Field(..., pattern="^(accepted|rejected|preparing|ready|delivered)$")
+    rejection_reason: str = ""
+
+
+def _get_chef_for_user(user_id: str) -> dict | None:
+    sb = get_supabase_admin()
+    res = sb.table("chefs").select("*").eq("profile_id", user_id).limit(1).execute()
+    return res.data[0] if res.data else None
+
+
+@router.get("/me")
+def get_my_kitchen(user: CurrentUser = Depends(require_roles("chef"))):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        return {"chef": None, "docs": []}
+    sb = get_supabase_admin()
+    docs = sb.table("verification_docs").select("*").eq("chef_id", chef["id"]).execute().data or []
+    return {"chef": chef, "docs": docs}
+
+
+@router.post("/register")
+def register_or_resubmit_kitchen(
+    body: ChefSignupIn,
+    user: CurrentUser = Depends(require_roles("chef")),
+):
+    sb = get_supabase_admin()
+    existing = _get_chef_for_user(user.id)
+    if existing:
+        if existing["status"] == "approved":
+            raise HTTPException(status_code=400, detail="Your kitchen is already approved.")
+        updated = (
+            sb.table("chefs")
+            .update({
+                "kitchen_name": body.kitchen_name,
+                "bio": body.bio,
+                "fssai_number": body.fssai_number,
+                "area": body.area,
+                "pincode": body.pincode,
+                "status": "pending",
+                "rejection_reason": "",
+            })
+            .eq("id", existing["id"])
+            .execute()
+        )
+        return {"chef": updated.data[0]}
+
+    created = (
+        sb.table("chefs")
+        .insert({
+            "profile_id": user.id,
+            "kitchen_name": body.kitchen_name,
+            "bio": body.bio,
+            "fssai_number": body.fssai_number,
+            "area": body.area,
+            "pincode": body.pincode,
+            "status": "pending",
+        })
+        .execute()
+    )
+    return {"chef": created.data[0]}
+
+
+@router.post("/docs")
+def save_verification_doc(
+    body: VerificationDocIn,
+    user: CurrentUser = Depends(require_roles("chef")),
+):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        raise HTTPException(status_code=404, detail="Please register your kitchen first.")
+    sb = get_supabase_admin()
+    # Replace previous doc of same type if exists
+    sb.table("verification_docs").delete().eq("chef_id", chef["id"]).eq("doc_type", body.doc_type).execute()
+    inserted = (
+        sb.table("verification_docs")
+        .insert({
+            "chef_id": chef["id"],
+            "doc_type": body.doc_type,
+            "storage_path": body.storage_path,
+        })
+        .execute()
+    )
+    return {"doc": inserted.data[0]}
+
+
+@router.get("/dashboard")
+def get_chef_dashboard(user: CurrentUser = Depends(require_roles("chef"))):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        raise HTTPException(status_code=404, detail="Kitchen profile not found.")
+    sb = get_supabase_admin()
+
+    now = datetime.now(timezone.utc)
+    start_of_day = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+    start_of_week = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+
+    orders = (
+        sb.table("orders")
+        .select("id, status, total_amount, placed_at")
+        .eq("chef_id", chef["id"])
+        .gte("placed_at", start_of_week)
+        .execute()
+        .data
+        or []
+    )
+
+    today_orders = [o for o in orders if o["placed_at"] >= start_of_day]
+    earnings_today = sum(
+        float(o["total_amount"])
+        for o in today_orders
+        if o["status"] not in ("cancelled", "rejected")
+    )
+    earnings_week = sum(
+        float(o["total_amount"])
+        for o in orders
+        if o["status"] not in ("cancelled", "rejected")
+    )
+
+    return {
+        "today_orders_count": len(today_orders),
+        "earnings_today": round(earnings_today, 2),
+        "earnings_week": round(earnings_week, 2),
+        "rating_avg": float(chef["rating_avg"]),
+        "rating_count": chef["rating_count"],
+    }
+
+
+@router.get("/dishes")
+def list_my_dishes(user: CurrentUser = Depends(require_roles("chef"))):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        return {"dishes": []}
+    sb = get_supabase_admin()
+    dishes = (
+        sb.table("dishes")
+        .select("*")
+        .eq("chef_id", chef["id"])
+        .order("created_at", desc=True)
+        .execute()
+        .data
+        or []
+    )
+    return {"dishes": dishes}
+
+
+@router.post("/dishes", status_code=status.HTTP_201_CREATED)
+def create_dish(body: DishIn, user: CurrentUser = Depends(require_roles("chef"))):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        raise HTTPException(status_code=404, detail="Kitchen profile not found.")
+    sb = get_supabase_admin()
+    res = (
+        sb.table("dishes")
+        .insert({
+            "chef_id": chef["id"],
+            **body.model_dump(),
+        })
+        .execute()
+    )
+    return {"dish": res.data[0]}
+
+
+@router.patch("/dishes/{dish_id}")
+def update_dish(
+    dish_id: str,
+    body: DishUpdateIn,
+    user: CurrentUser = Depends(require_roles("chef")),
+):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        raise HTTPException(status_code=404, detail="Kitchen profile not found.")
+    sb = get_supabase_admin()
+    payload = {k: v for k, v in body.model_dump().items() if v is not None}
+    if not payload:
+        raise HTTPException(status_code=400, detail="No fields provided to update.")
+    res = (
+        sb.table("dishes")
+        .update(payload)
+        .eq("id", dish_id)
+        .eq("chef_id", chef["id"])
+        .execute()
+    )
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Dish not found.")
+    return {"dish": res.data[0]}
+
+
+@router.delete("/dishes/{dish_id}")
+def delete_dish(dish_id: str, user: CurrentUser = Depends(require_roles("chef"))):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        raise HTTPException(status_code=404, detail="Kitchen profile not found.")
+    sb = get_supabase_admin()
+    res = sb.table("dishes").delete().eq("id", dish_id).eq("chef_id", chef["id"]).execute()
+    if not res.data:
+        raise HTTPException(status_code=404, detail="Dish not found.")
+    return {"deleted": True}
+
+
+@router.get("/orders")
+def list_chef_orders(user: CurrentUser = Depends(require_roles("chef"))):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        return {"orders": []}
+    sb = get_supabase_admin()
+    orders = (
+        sb.table("orders")
+        .select("*, order_items(*), profiles!orders_customer_id_fkey(full_name, phone)")
+        .eq("chef_id", chef["id"])
+        .order("placed_at", desc=True)
+        .execute()
+        .data
+        or []
+    )
+    return {"orders": orders}
+
+
+ALLOWED_TRANSITIONS = {
+    "placed": {"accepted", "rejected"},
+    "accepted": {"preparing"},
+    "preparing": {"ready"},
+    "ready": {"delivered"},
+}
+
+
+@router.patch("/orders/{order_id}/status")
+def update_order_status(
+    order_id: str,
+    body: OrderStatusUpdateIn,
+    user: CurrentUser = Depends(require_roles("chef")),
+):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        raise HTTPException(status_code=404, detail="Kitchen profile not found.")
+    sb = get_supabase_admin()
+    existing = (
+        sb.table("orders")
+        .select("id, status")
+        .eq("id", order_id)
+        .eq("chef_id", chef["id"])
+        .limit(1)
+        .execute()
+    )
+    if not existing.data:
+        raise HTTPException(status_code=404, detail="Order not found.")
+
+    current_status = existing.data[0]["status"]
+    if body.status not in ALLOWED_TRANSITIONS.get(current_status, set()):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot move order from '{current_status}' to '{body.status}'.",
+        )
+    if body.status == "rejected" and not body.rejection_reason.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Please provide a reason when rejecting an order.",
+        )
+
+    updated = (
+        sb.table("orders")
+        .update({
+            "status": body.status,
+            "rejection_reason": body.rejection_reason.strip(),
+        })
+        .eq("id", order_id)
+        .execute()
+    )
+    return {"order": updated.data[0]}
+
+
+@router.get("/reviews")
+def list_chef_reviews(user: CurrentUser = Depends(require_roles("chef"))):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        return {"reviews": []}
+    sb = get_supabase_admin()
+    reviews = (
+        sb.table("ratings")
+        .select("*, dishes(name), profiles!ratings_customer_id_fkey(full_name)")
+        .eq("chef_id", chef["id"])
+        .eq("is_hidden", False)
+        .order("created_at", desc=True)
+        .execute()
+        .data
+        or []
+    )
+    return {"reviews": reviews}
