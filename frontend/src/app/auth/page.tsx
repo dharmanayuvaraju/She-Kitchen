@@ -35,6 +35,12 @@ export default function AuthPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const redirectByRole = async (userId: string) => {
+    const params = new URLSearchParams(window.location.search);
+    const nextUrl = params.get("next");
+    if (nextUrl && nextUrl.startsWith("/")) {
+      router.push(nextUrl);
+      return;
+    }
     const { data: profile } = await supabase
       .from("profiles")
       .select("role")
@@ -54,7 +60,10 @@ export default function AuthPage() {
           redirectTo: `${window.location.origin}/auth/callback`,
         },
       });
-      if (error) throw error;
+      if (error) {
+        console.error("[SheKitchen Auth Error] signUp:", error);
+        throw error;
+      }
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not start Google sign-in.", "error");
       setLoading(false);
@@ -66,7 +75,10 @@ export default function AuthPage() {
     setLoading(true);
     try {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) throw error;
+      if (error) {
+        console.error("[SheKitchen Auth Error] signUp:", error);
+        throw error;
+      }
       showToast("Signed in successfully!", "success");
       await redirectByRole(data.user.id);
     } catch {
@@ -99,15 +111,20 @@ export default function AuthPage() {
     setLoading(true);
     setOtpError("");
     try {
-      await supabase.auth.signInWithOtp({
+      const { error } = await supabase.auth.signInWithOtp({
         email,
         options: { shouldCreateUser: false },
       });
+      if (error) {
+        console.error("[SheKitchen Auth Error] signInWithOtp:", error);
+        showToast(error.message || "Could not send verification code.", "error");
+        return;
+      }
       setLoginOtpSent(true);
-      showToast("If this account exists, a 6-digit code has been sent.", "info");
-    } catch {
-      setLoginOtpSent(true);
-      showToast("If this account exists, a 6-digit code has been sent.", "info");
+      showToast("6-digit code sent to your email.", "success");
+    } catch (err: unknown) {
+      console.error("[SheKitchen Auth Error] signInWithOtp exception:", err);
+      showToast(err instanceof Error ? err.message : "Could not send verification code.", "error");
     } finally {
       setLoading(false);
     }
@@ -165,7 +182,10 @@ export default function AuthPage() {
           },
         },
       });
-      if (error) throw error;
+      if (error) {
+        console.error("[SheKitchen Auth Error] signUp:", error);
+        throw error;
+      }
       setSignupVerify(true);
       showToast("Confirmation code sent to your email.", "success");
     } catch (err: unknown) {

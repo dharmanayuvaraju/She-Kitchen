@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Star, MapPin, Clock, ShoppingBag, ArrowLeft } from "lucide-react";
+import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useCart } from "@/components/CartProvider";
 import { useToast } from "@/components/ToastProvider";
@@ -43,6 +44,7 @@ interface Restaurant {
 
 export default function RestaurantPage() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const { items, addItem, replaceCartAndAdd, updateQty, kitchenName, totalCount, totalAmount } = useCart();
   const { showToast } = useToast();
 
@@ -63,8 +65,14 @@ export default function RestaurantPage() {
 
   const getQty = (dishId: string) => items.find((i) => i.dish_id === dishId)?.qty || 0;
 
-  const handleAdd = (d: Dish) => {
+  const handleAdd = async (d: Dish) => {
     if (!restaurant) return;
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) {
+      showToast("Please sign in to add items to your cart.", "info");
+      router.push(`/auth?next=/restaurant/${id}`);
+      return;
+    }
     const res = addItem({
       dish_id: d.id,
       name: d.name,

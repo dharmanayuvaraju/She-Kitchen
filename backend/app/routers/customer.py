@@ -45,7 +45,6 @@ def list_restaurants(
     area: str = Query(default=""),
     search: str = Query(default=""),
     cuisine: str = Query(default=""),
-    user: CurrentUser = Depends(require_roles("customer", "chef", "admin")),
 ):
     sb = get_supabase_admin()
     chefs = sb.table("chefs").select("*").eq("status", "approved").execute().data or []
@@ -61,8 +60,8 @@ def list_restaurants(
             continue
         filtered.append(c)
 
-    target_pin = pincode or user.pincode
-    target_area = (area or user.area).lower()
+    target_pin = pincode
+    target_area = area.lower()
 
     def sort_key(c: dict):
         is_closed = 0 if c.get("is_open", True) else 1
@@ -77,7 +76,6 @@ def list_restaurants(
 @router.get("/restaurants/{chef_id}")
 def get_restaurant_menu(
     chef_id: str,
-    user: CurrentUser = Depends(require_roles("customer", "chef", "admin")),
 ):
     sb = get_supabase_admin()
     chef_res = sb.table("chefs").select("*").eq("id", chef_id).eq("status", "approved").limit(1).execute()

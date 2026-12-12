@@ -62,13 +62,13 @@ export default function HomePage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
+      const params = new URLSearchParams();
+      if (pincode) params.set("pincode", pincode);
+      if (search) params.set("search", search);
+      if (selectedCuisine !== "All") params.set("cuisine", selectedCuisine);
+
       const { data: sessionData } = await supabase.auth.getSession();
       if (sessionData.session) {
-        const params = new URLSearchParams();
-        if (pincode) params.set("pincode", pincode);
-        if (search) params.set("search", search);
-        if (selectedCuisine !== "All") params.set("cuisine", selectedCuisine);
-
         const [restRes, recRes] = await Promise.all([
           apiFetch<{ restaurants: Restaurant[] }>(`/api/customer/restaurants?${params.toString()}`),
           apiFetch<{ dishes: RecDish[] }>("/api/customer/recommendations"),
@@ -76,11 +76,9 @@ export default function HomePage() {
         setRestaurants(restRes.restaurants);
         setRecs(recRes.dishes);
       } else {
-        const { data } = await supabase
-          .from("chefs")
-          .select("*")
-          .eq("status", "approved");
-        setRestaurants((data as Restaurant[]) || []);
+        const restRes = await apiFetch<{ restaurants: Restaurant[] }>(`/api/customer/restaurants?${params.toString()}`);
+        setRestaurants(restRes.restaurants);
+        setRecs([]);
       }
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Failed to load kitchens.", "error");
