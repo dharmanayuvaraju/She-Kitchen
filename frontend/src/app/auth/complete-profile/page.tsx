@@ -32,10 +32,14 @@ export default function CompleteProfilePage() {
         return;
       }
 
+      const { error: roleErr } = await supabase.rpc("set_initial_role", {
+        p_role: role,
+      });
+      if (roleErr) throw roleErr;
+
       const { error: updateErr } = await supabase
         .from("profiles")
         .update({
-          role,
           phone: phone.trim(),
           area: area.trim(),
           pincode: pincode.trim(),
