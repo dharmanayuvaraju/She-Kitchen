@@ -24,6 +24,7 @@ class DishIn(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)
     description: str = Field(default="", max_length=400)
     category: str = Field(..., min_length=2, max_length=50)
+    category_id: str | None = None
     is_veg: bool = True
     price: float = Field(..., gt=0)
     quantity_available: int = Field(..., ge=0)
@@ -156,7 +157,7 @@ def get_chef_dashboard(user: CurrentUser = Depends(require_roles("chef"))):
 
     orders = (
         sb.table("orders")
-        .select("id, status, total_amount, placed_at")
+        .select("id, status, total_amount, delivery_fee, tax_amount, placed_at")
         .eq("chef_id", chef["id"])
         .gte("placed_at", start_of_week)
         .execute()
@@ -164,17 +165,15 @@ def get_chef_dashboard(user: CurrentUser = Depends(require_roles("chef"))):
         or []
     )
 
+    def net_earning(o: dict) -> float:
+        return max(
+            0.0,
+            float(o["total_amount"]) - float(o.get("delivery_fee") or 0) - float(o.get("tax_amount") or 0),
+        )
+
     today_orders = [o for o in orders if o["placed_at"] >= start_of_day]
-    earnings_today = sum(
-        float(o["total_amount"])
-        for o in today_orders
-        if o["status"] not in ("cancelled", "rejected")
-    )
-    earnings_week = sum(
-        float(o["total_amount"])
-        for o in orders
-        if o["status"] not in ("cancelled", "rejected")
-    )
+    earnings_today = sum(net_earning(o) for o in today_orders if o["status"] == "delivered")
+    earnings_week = sum(net_earning(o) for o in orders if o["status"] == "delivered")
 
     return {
         "today_orders_count": len(today_orders),
@@ -214,11 +213,14 @@ def create_dish(body: DishIn, user: CurrentUser = Depends(require_roles("chef"))
             detail="Your kitchen must be approved by an admin before publishing dishes.",
         )
     sb = get_supabase_admin()
+    payload = body.model_dump()
+    payload["stock_count"] = body.quantity_available
+    payload["sold_out"] = body.quantity_available <= 0
     res = (
         sb.table("dishes")
         .insert({
             "chef_id": chef["id"],
-            **body.model_dump(),
+            **payload,
         })
         .execute()
     )
@@ -238,6 +240,9 @@ def update_dish(
     payload = {k: v for k, v in body.model_dump().items() if v is not None}
     if not payload:
         raise HTTPException(status_code=400, detail="No fields provided to update.")
+    if "quantity_available" in payload:
+        payload["stock_count"] = payload["quantity_available"]
+        payload["sold_out"] = payload["quantity_available"] <= 0
     res = (
         sb.table("dishes")
         .update(payload)

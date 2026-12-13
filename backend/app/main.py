@@ -1,8 +1,9 @@
 from contextlib import asynccontextmanager
 import logging
 from apscheduler.schedulers.background import BackgroundScheduler
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from app.config import settings
 from app.recommender import recompute_recommender
 from app.routers import admin, chef, customer
@@ -27,7 +28,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="SheKitchen API", version="1.0.0", lifespan=lifespan)
 
-origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
+origins = list({o.strip() for o in settings.cors_origins.split(",") if o.strip()} | {"http://localhost:3000"})
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
@@ -35,6 +36,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An unexpected server error occurred. Please try again."},
+    )
 
 app.include_router(customer.router)
 app.include_router(chef.router)

@@ -37,7 +37,7 @@ export default function AuthPage() {
   const redirectByRole = async (userId: string) => {
     const params = new URLSearchParams(window.location.search);
     const nextUrl = params.get("next");
-    if (nextUrl && nextUrl.startsWith("/")) {
+    if (nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//")) {
       router.push(nextUrl);
       return;
     }
@@ -76,13 +76,14 @@ export default function AuthPage() {
     try {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
-        console.error("[SheKitchen Auth Error] signUp:", error);
-        throw error;
+        console.error("[SheKitchen Auth Error] signInWithPassword:", error);
+        showToast(error.message || "Invalid credentials or email not yet confirmed.", "error");
+        return;
       }
       showToast("Signed in successfully!", "success");
       await redirectByRole(data.user.id);
-    } catch {
-      showToast("Invalid credentials or email not yet confirmed.", "error");
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Could not sign in.", "error");
     } finally {
       setLoading(false);
     }
@@ -96,7 +97,7 @@ export default function AuthPage() {
     setLoading(true);
     try {
       await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/auth`,
+        redirectTo: `${window.location.origin}/auth/reset-password`,
       });
       showToast("If an account exists for this email, a reset link has been sent.", "info");
     } catch {

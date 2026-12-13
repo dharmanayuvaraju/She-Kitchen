@@ -1,6 +1,7 @@
 "use client";
 
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
 
 export interface CartItem {
   dish_id: string;
@@ -34,8 +35,60 @@ export function useCart() {
   return ctx;
 }
 
+const CART_STORAGE_KEY = "shekitchen_cart";
+
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(CART_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as CartItem[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setItems(parsed);
+          const ids = parsed.map((i) => i.dish_id);
+          supabase
+            .from("dishes")
+            .select("id, price, stock_count, sold_out, is_available")
+            .in("id", ids)
+            .then(({ data }) => {
+              if (!data) return;
+              const byId = new Map(data.map((d) => [d.id, d]));
+              setItems((curr) =>
+                curr
+                  .filter((i) => {
+                    const d = byId.get(i.dish_id);
+                    return d && d.is_available && !d.sold_out && (d.stock_count ?? 0) > 0;
+                  })
+                  .map((i) => {
+                    const d = byId.get(i.dish_id)!;
+                    return {
+                      ...i,
+                      price: Number(d.price),
+                      qty: Math.min(i.qty, d.stock_count ?? i.qty),
+                    };
+                  })
+              );
+            });
+        }
+      }
+    } catch {
+      // ignore storage errors
+    } finally {
+      setHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
+    } catch {
+      // ignore storage errors
+    }
+  }, [items, hydrated]);
 
   const chefId = items.length > 0 ? items[0].chef_id : null;
   const kitchenName = items.length > 0 ? items[0].kitchen_name : null;

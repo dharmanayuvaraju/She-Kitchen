@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
@@ -73,6 +74,7 @@ function playNotificationBeep() {
 }
 
 export default function ChefPortalPage() {
+  const router = useRouter();
   const { showToast } = useToast();
   const [chef, setChef] = useState<ChefProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -107,6 +109,11 @@ export default function ChefPortalPage() {
   const [dishPhoto, setDishPhoto] = useState<File | null>(null);
 
   const loadChefData = useCallback(async () => {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) {
+      router.replace("/auth?next=/chef");
+      return;
+    }
     try {
       const me = await apiFetch<{ chef: ChefProfile | null }>("/api/chef/me");
       setChef(me.chef);
@@ -180,12 +187,14 @@ export default function ChefPortalPage() {
       const chefId = res.chef.id;
       if (fssaiFile) {
         const path = `${chefId}/fssai_${Date.now()}_${fssaiFile.name}`;
-        await supabase.storage.from("verification-docs").upload(path, fssaiFile);
+        const { error: upErr } = await supabase.storage.from("verification-docs").upload(path, fssaiFile);
+        if (upErr) throw upErr;
         await apiFetch("/api/chef/docs", { method: "POST", body: JSON.stringify({ doc_type: "fssai", storage_path: path }) });
       }
       if (idFile) {
         const path = `${chefId}/id_proof_${Date.now()}_${idFile.name}`;
-        await supabase.storage.from("verification-docs").upload(path, idFile);
+        const { error: upErr } = await supabase.storage.from("verification-docs").upload(path, idFile);
+        if (upErr) throw upErr;
         await apiFetch("/api/chef/docs", { method: "POST", body: JSON.stringify({ doc_type: "id_proof", storage_path: path }) });
       }
       showToast("Kitchen submitted for admin verification!", "success");
@@ -238,7 +247,8 @@ export default function ChefPortalPage() {
       let photo_url = "";
       if (dishPhoto) {
         const path = `${chef.id}/${Date.now()}_${dishPhoto.name}`;
-        await supabase.storage.from("dish-photos").upload(path, dishPhoto);
+        const { error: upErr } = await supabase.storage.from("dish-photos").upload(path, dishPhoto);
+        if (upErr) throw upErr;
         photo_url = supabase.storage.from("dish-photos").getPublicUrl(path).data.publicUrl;
       }
       const catName = categories.find((c) => c.id === dishCategoryId)?.name || "Specials";
@@ -248,6 +258,7 @@ export default function ChefPortalPage() {
           name: dishName.trim(),
           description: dishDesc.trim(),
           category: catName,
+          category_id: dishCategoryId || null,
           is_veg: dishIsVeg,
           price: Number(dishPrice),
           quantity_available: Number(dishStock),

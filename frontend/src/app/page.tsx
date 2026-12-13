@@ -40,9 +40,17 @@ export default function HomePage() {
   const [recs, setRecs] = useState<RecDish[]>([]);
   const [loading, setLoading] = useState(true);
   const [pincode, setPincode] = useState("560038");
+  const [pinInput, setPinInput] = useState("560038");
   const [editingPin, setEditingPin] = useState(false);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedCuisine, setSelectedCuisine] = useState("All");
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(t);
+  }, [search]);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -61,10 +69,11 @@ export default function HomePage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setFetchError(null);
     try {
       const params = new URLSearchParams();
       if (pincode) params.set("pincode", pincode);
-      if (search) params.set("search", search);
+      if (debouncedSearch) params.set("search", debouncedSearch);
       if (selectedCuisine !== "All") params.set("cuisine", selectedCuisine);
 
       const { data: sessionData } = await supabase.auth.getSession();
@@ -81,11 +90,13 @@ export default function HomePage() {
         setRecs([]);
       }
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Failed to load kitchens.", "error");
+      const msg = err instanceof Error ? err.message : "Failed to load kitchens.";
+      setFetchError(msg);
+      showToast(msg, "error");
     } finally {
       setLoading(false);
     }
-  }, [pincode, search, selectedCuisine, showToast]);
+  }, [pincode, debouncedSearch, selectedCuisine, showToast]);
 
   useEffect(() => {
     loadData();
@@ -103,14 +114,20 @@ export default function HomePage() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
+                  if (!/^\d{6}$/.test(pinInput.trim())) {
+                    showToast("Please enter a valid 6-digit pincode.", "error");
+                    return;
+                  }
+                  setPincode(pinInput.trim());
                   setEditingPin(false);
                 }}
                 className="flex items-center gap-2"
               >
                 <input
                   type="text"
-                  value={pincode}
-                  onChange={(e) => setPincode(e.target.value)}
+                  maxLength={6}
+                  value={pinInput}
+                  onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
                   className="w-28 rounded-lg border border-stone-300 px-2 py-1 text-sm"
                 />
                 <button type="submit" className="text-xs font-semibold text-brand-600 px-2 min-h-[44px]">
@@ -191,6 +208,16 @@ export default function HomePage() {
             {Array.from({ length: 6 }).map((_, i) => (
               <CardSkeleton key={i} />
             ))}
+          </div>
+        ) : fetchError ? (
+          <div className="bg-white rounded-2xl border border-red-200 p-8 text-center space-y-3">
+            <p className="font-semibold text-red-800">{fetchError}</p>
+            <button
+              onClick={loadData}
+              className="px-5 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold min-h-[44px]"
+            >
+              Retry
+            </button>
           </div>
         ) : restaurants.length === 0 ? (
           <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center">

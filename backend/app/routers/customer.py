@@ -39,6 +39,12 @@ class RatingIn(BaseModel):
     review: str = Field(default="", max_length=500)
 
 
+PUBLIC_CHEF_COLS = (
+    "id, kitchen_name, bio, area, pincode, rating_avg, rating_count, "
+    "cover_url, cuisines, is_open, delivery_fee, min_order, prep_time_minutes, price_for_two, status"
+)
+
+
 @router.get("/restaurants")
 def list_restaurants(
     pincode: str = Query(default=""),
@@ -47,7 +53,7 @@ def list_restaurants(
     cuisine: str = Query(default=""),
 ):
     sb = get_supabase_admin()
-    chefs = sb.table("chefs").select("*").eq("status", "approved").execute().data or []
+    chefs = sb.table("chefs").select(PUBLIC_CHEF_COLS).eq("status", "approved").execute().data or []
 
     q_search = search.strip().lower()
     q_cuisine = cuisine.strip().lower()
@@ -78,7 +84,7 @@ def get_restaurant_menu(
     chef_id: str,
 ):
     sb = get_supabase_admin()
-    chef_res = sb.table("chefs").select("*").eq("id", chef_id).eq("status", "approved").limit(1).execute()
+    chef_res = sb.table("chefs").select(PUBLIC_CHEF_COLS).eq("id", chef_id).eq("status", "approved").limit(1).execute()
     if not chef_res.data:
         raise HTTPException(status_code=404, detail="Restaurant not found.")
     chef = chef_res.data[0]
@@ -203,11 +209,11 @@ def browse_dishes(
 
 
 @router.get("/dishes/{dish_id}")
-def get_dish_detail(dish_id: str, user: CurrentUser = Depends(require_roles("customer", "chef", "admin"))):
+def get_dish_detail(dish_id: str):
     sb = get_supabase_admin()
     res = (
         sb.table("dishes")
-        .select("*, chefs!inner(id, kitchen_name, bio, area, pincode, rating_avg, rating_count, status)")
+        .select("*, chefs!inner(id, kitchen_name, bio, area, pincode, rating_avg, rating_count, delivery_fee, status)")
         .eq("id", dish_id)
         .eq("chefs.status", "approved")
         .limit(1)
@@ -298,89 +304,23 @@ def place_order(body: PlaceOrderIn, user: CurrentUser = Depends(require_roles("c
     if not addr_line or not addr_area or not addr_pin:
         raise HTTPException(status_code=400, detail="Please provide a complete delivery address.")
 
-    dish_ids = [item.dish_id for item in body.items]
-    dishes_res = (
-        sb.table("dishes")
-        .select("*")
-        .in_("id", dish_ids)
-        .eq("chef_id", body.chef_id)
-        .eq("is_available", True)
-        .execute()
-    )
-    dishes_map = {d["id"]: d for d in (dishes_res.data or [])}
-
-    subtotal = 0.0
-    order_items_payload = []
-    for item in body.items:
-        d = dishes_map.get(item.dish_id)
-        if not d or d.get("sold_out"):
-            raise HTTPException(status_code=400, detail="One or more dishes are sold out or unavailable.")
-        stock = d.get("stock_count", d.get("quantity_available", 0))
-        if stock < item.qty:
-            raise HTTPException(status_code=400, detail=f"Only {stock} left for {d['name']}.")
-        subtotal += float(d["price"]) * item.qty
-        order_items_payload.append({
-            "dish_id": d["id"],
-            "dish_name_snapshot": d["name"],
-            "price_snapshot": d["price"],
-            "qty": item.qty,
-        })
-
-    delivery_fee = float(chef.get("delivery_fee") or 30)
-    tax_amount = round(subtotal * 0.05, 2)
-    grand_total = round(subtotal + delivery_fee + tax_amount, 2)
-    payment_status = "paid" if body.payment_method in ("demo_upi", "demo_card") else "pending"
-    eta_minutes = int(chef.get("prep_time_minutes") or 20) + 10
-
-    order_res = (
-        sb.table("orders")
-        .insert({
-            "customer_id": user.id,
-            "chef_id": body.chef_id,
-            "status": "placed",
-            "total_amount": grand_total,
-            "delivery_address": addr_line,
-            "delivery_area": addr_area,
-            "pincode": addr_pin,
-            "address_line": addr_line,
-            "address_area": addr_area,
-            "address_pincode": addr_pin,
-            "delivery_fee": delivery_fee,
-            "tax_amount": tax_amount,
-            "payment_method": body.payment_method,
-            "payment_status": payment_status,
-            "eta_minutes": eta_minutes,
-        })
-        .execute()
-    )
-    order = order_res.data[0]
-
-    for oi in order_items_payload:
-        oi["order_id"] = order["id"]
-    sb.table("order_items").insert(order_items_payload).execute()
-    sb.table("order_status_history").insert({
-        "order_id": order["id"],
-        "status": "placed",
-        "note": "Order placed by customer",
-    }).execute()
-
-    for item in body.items:
-        d = dishes_map[item.dish_id]
-        old_stock = d.get("stock_count", d.get("quantity_available", 0))
-        new_stock = max(0, old_stock - item.qty)
-        sb.table("dishes").update({
-            "stock_count": new_stock,
-            "quantity_available": new_stock,
-            "sold_out": new_stock <= 0,
-        }).eq("id", d["id"]).execute()
-        sb.table("inventory_log").insert({
-            "dish_id": d["id"],
-            "chef_id": body.chef_id,
-            "delta": -item.qty,
-            "reason": f"Order #{order['id'][:8]}",
-        }).execute()
-
-    return {"order": order}
+    try:
+        rpc_res = sb.rpc(
+            "place_order_atomic",
+            {
+                "p_customer_id": user.id,
+                "p_chef_id": body.chef_id,
+                "p_items": [{"dish_id": i.dish_id, "qty": i.qty} for i in body.items],
+                "p_address_line": addr_line,
+                "p_address_area": addr_area,
+                "p_address_pincode": addr_pin,
+                "p_payment_method": body.payment_method,
+            },
+        ).execute()
+        return {"order": rpc_res.data}
+    except Exception as exc:
+        msg = str(exc)
+        raise HTTPException(status_code=400, detail=msg if msg else "Could not place order.")
 
 
 @router.get("/orders")
@@ -440,9 +380,16 @@ def submit_rating(body: RatingIn, user: CurrentUser = Depends(require_roles("cus
     order = order_res.data[0]
     if order["status"] != "delivered":
         raise HTTPException(status_code=400, detail="You can only rate delivered orders.")
-    existing = sb.table("ratings").select("id").eq("order_id", body.order_id).limit(1).execute()
+    existing = (
+        sb.table("ratings")
+        .select("id")
+        .eq("order_id", body.order_id)
+        .eq("dish_id", body.dish_id)
+        .limit(1)
+        .execute()
+    )
     if existing.data:
-        raise HTTPException(status_code=400, detail="You have already rated this order.")
+        raise HTTPException(status_code=400, detail="You have already rated this dish.")
     inserted = (
         sb.table("ratings")
         .insert({

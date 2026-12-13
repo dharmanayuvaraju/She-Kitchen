@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ShoppingBag, UtensilsCrossed, LogOut, User } from "lucide-react";
+import { ShoppingBag, UtensilsCrossed, LogOut, User, Menu, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCart } from "./CartProvider";
 import { useToast } from "./ToastProvider";
@@ -14,6 +14,7 @@ export function Navbar() {
   const { showToast } = useToast();
   const [role, setRole] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
     const loadUser = async () => {
@@ -66,14 +67,16 @@ export function Navbar() {
             Browse
           </Link>
 
-          {role === "customer" && (
+          {(!role || role === "customer") && (
             <>
-              <Link
-                href="/orders"
-                className="px-3 py-2 rounded-xl hover:bg-stone-100 min-h-[44px] flex items-center"
-              >
-                Orders
-              </Link>
+              {role === "customer" && (
+                <Link
+                  href="/orders"
+                  className="px-3 py-2 rounded-xl hover:bg-stone-100 min-h-[44px] flex items-center"
+                >
+                  Orders
+                </Link>
+              )}
               <Link
                 href="/cart"
                 className="px-3 py-2 rounded-xl bg-brand-50 text-brand-700 hover:bg-brand-100 min-h-[44px] flex items-center gap-1.5"

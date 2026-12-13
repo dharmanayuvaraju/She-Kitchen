@@ -2,7 +2,9 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { MapPin, Plus } from "lucide-react";
+import { supabase } from "@/lib/supabase";
 import { useCart } from "@/components/CartProvider";
 import { useToast } from "@/components/ToastProvider";
 import { apiFetch } from "@/lib/api";
@@ -37,6 +39,11 @@ export default function CheckoutPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const loadAddresses = useCallback(async () => {
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) {
+      router.replace("/auth?next=/checkout");
+      return;
+    }
     try {
       const res = await apiFetch<{ addresses: Address[] }>("/api/customer/addresses");
       setAddresses(res.addresses);
@@ -46,10 +53,10 @@ export default function CheckoutPage() {
       } else if (res.addresses.length === 0) {
         setShowNewForm(true);
       }
-    } catch {
-      // ignore if not logged in yet
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Could not load saved addresses.", "error");
     }
-  }, [selectedId]);
+  }, [selectedId, router, showToast]);
 
   useEffect(() => {
     loadAddresses();
@@ -98,6 +105,21 @@ export default function CheckoutPage() {
       setSubmitting(false);
     }
   };
+
+  if (items.length === 0) {
+    return (
+      <div className="max-w-md mx-auto bg-white rounded-2xl border border-stone-200 p-8 text-center space-y-3">
+        <h1 className="text-xl font-bold text-stone-900">Your cart is empty</h1>
+        <p className="text-sm text-stone-500">Add dishes from a kitchen before checking out.</p>
+        <Link
+          href="/"
+          className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-brand-600 text-white font-semibold text-sm min-h-[44px]"
+        >
+          Browse Restaurants
+        </Link>
+      </div>
+    );
+  }
 
   const taxAmount = Math.round(totalAmount * 0.05 * 100) / 100;
   const grandTotal = Math.round((totalAmount + deliveryFee + taxAmount) * 100) / 100;

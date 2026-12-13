@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
+import { useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
 import { ListSkeleton } from "@/components/Skeleton";
@@ -61,6 +63,7 @@ interface AdminReview {
 }
 
 export default function AdminPortalPage() {
+  const router = useRouter();
   const { showToast } = useToast();
   const [tab, setTab] = useState<"dashboard" | "verifications" | "users" | "orders" | "reviews">("dashboard");
   const [loading, setLoading] = useState(true);
@@ -72,6 +75,11 @@ export default function AdminPortalPage() {
   const [reviews, setReviews] = useState<AdminReview[]>([]);
 
   const loadAll = useCallback(async () => {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) {
+      router.replace("/auth?next=/admin");
+      return;
+    }
     try {
       const [dash, ver, usr, ord, rev] = await Promise.all([
         apiFetch<AdminDashboard>("/api/admin/dashboard"),

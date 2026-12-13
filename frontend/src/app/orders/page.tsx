@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { RotateCcw } from "lucide-react";
+import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useCart } from "@/components/CartProvider";
 import { useToast } from "@/components/ToastProvider";
@@ -28,11 +29,17 @@ export default function OrdersPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    apiFetch<{ orders: OrderSummary[] }>("/api/customer/orders")
-      .then((res) => setOrders(res.orders))
-      .catch((err) => showToast(err.message, "error"))
-      .finally(() => setLoading(false));
-  }, [showToast]);
+    supabase.auth.getSession().then(({ data }) => {
+      if (!data.session) {
+        router.replace("/auth?next=/orders");
+        return;
+      }
+      apiFetch<{ orders: OrderSummary[] }>("/api/customer/orders")
+        .then((res) => setOrders(res.orders))
+        .catch((err) => showToast(err.message, "error"))
+        .finally(() => setLoading(false));
+    });
+  }, [router, showToast]);
 
   const handleReorder = (e: React.MouseEvent, o: OrderSummary) => {
     e.preventDefault();

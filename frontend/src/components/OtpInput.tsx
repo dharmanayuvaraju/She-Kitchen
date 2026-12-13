@@ -95,6 +95,7 @@ export function OtpInput({
             }}
             type="text"
             inputMode="numeric"
+            autoComplete="one-time-code"
             maxLength={1}
             value={d}
             onChange={(e) => handleChange(i, e.target.value)}

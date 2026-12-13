@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Star, MapPin, ArrowLeft } from "lucide-react";
+import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useCart } from "@/components/CartProvider";
 import { useToast } from "@/components/ToastProvider";
@@ -27,6 +28,7 @@ interface DishDetail {
     pincode: string;
     rating_avg: number;
     rating_count: number;
+    delivery_fee?: number;
   };
 }
 
@@ -40,6 +42,7 @@ interface Review {
 
 export default function DishDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const { addItem, replaceCartAndAdd, kitchenName } = useCart();
   const { showToast } = useToast();
 
@@ -62,13 +65,20 @@ export default function DishDetailPage() {
       .finally(() => setLoading(false));
   }, [id, showToast]);
 
-  const handleAdd = (d: DishDetail) => {
+  const handleAdd = async (d: DishDetail) => {
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) {
+      showToast("Please sign in to add items to your cart.", "info");
+      router.push(`/auth?next=/dishes/${id}`);
+      return;
+    }
     const res = addItem({
       dish_id: d.id,
       name: d.name,
       price: Number(d.price),
       chef_id: d.chef_id,
       kitchen_name: dish?.chefs.kitchen_name || "Kitchen",
+      delivery_fee: Number(dish?.chefs.delivery_fee ?? 30),
     });
     if (res.conflict) setConflictDish(d);
     else showToast(`Added ${d.name} to cart.`, "success");
