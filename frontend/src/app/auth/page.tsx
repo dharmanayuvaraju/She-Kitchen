@@ -103,52 +103,6 @@ export default function AuthPage() {
     }
   };
 
-  const handleSendLoginOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setOtpError("");
-    try {
-      const { error } = await supabase.auth.signInWithOtp({
-        email,
-        options: { shouldCreateUser: false },
-      });
-      if (error) {
-        console.error("[SheKitchen Auth Error] signInWithOtp:", error);
-        showToast(error.message || "Could not send verification code.", "error");
-        return;
-      }
-      setLoginOtpSent(true);
-      showToast("6-digit code sent to your email.", "success");
-    } catch (err: unknown) {
-      console.error("[SheKitchen Auth Error] signInWithOtp exception:", err);
-      showToast(err instanceof Error ? err.message : "Could not send verification code.", "error");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVerifyLoginOtp = async (code: string) => {
-    setLoading(true);
-    setOtpError("");
-    try {
-      const { data, error } = await supabase.auth.verifyOtp({
-        email,
-        token: code,
-        type: "email",
-      });
-      if (error || !data.user) {
-        setOtpError("The code is incorrect or expired. Please try again.");
-        return;
-      }
-      showToast("Signed in successfully!", "success");
-      await redirectByRole(data.user.id);
-    } catch {
-      setOtpError("The code is incorrect or expired. Please try again.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
     const next: Record<string, string> = {};
