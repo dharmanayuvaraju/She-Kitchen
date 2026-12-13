@@ -5,34 +5,28 @@ import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useToast } from "@/components/ToastProvider";
-import { OtpInput } from "@/components/OtpInput";
 
 type AuthMode = "signin" | "signup";
-type LoginTab = "password" | "email_otp";
 
 export default function AuthPage() {
   const router = useRouter();
   const { showToast } = useToast();
 
   const [mode, setMode] = useState<AuthMode>("signin");
-  const [loginTab, setLoginTab] = useState<LoginTab>("password");
 
   // Shared fields
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
   // Signup fields
-  const [signupVerify, setSignupVerify] = useState(false);
   const [role, setRole] = useState<"customer" | "chef">("customer");
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [area, setArea] = useState("Indiranagar");
   const [pincode, setPincode] = useState("560038");
 
-  // Login OTP state
-  const [loginOtpSent, setLoginOtpSent] = useState(false);
+  // Login state
   const [showPassword, setShowPassword] = useState(false);
-  const [otpError, setOtpError] = useState("");
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -170,9 +164,8 @@ export default function AuthPage() {
     if (Object.keys(next).length > 0) return;
 
     setLoading(true);
-    setOtpError("");
     try {
-      const { error } = await supabase.auth.signUp({
+      const { data, error } = await supabase.auth.signUp({
         email,
         password,
         options: {
@@ -189,32 +182,15 @@ export default function AuthPage() {
         console.error("[SheKitchen Auth Error] signUp:", error);
         throw error;
       }
-      setSignupVerify(true);
-      showToast("Confirmation code sent to your email.", "success");
+      if (data.session && data.user) {
+        showToast("Account created! Welcome to SheKitchen.", "success");
+        await redirectByRole(data.user.id);
+      } else {
+        showToast("Account created! Please sign in.", "success");
+        setMode("signin");
+      }
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not create account.", "error");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVerifySignupEmail = async (code: string) => {
-    setLoading(true);
-    setOtpError("");
-    try {
-      const { data, error } = await supabase.auth.verifyOtp({
-        email,
-        token: code,
-        type: "signup",
-      });
-      if (error || !data.user) {
-        setOtpError("The code is incorrect or expired. Please check your inbox.");
-        return;
-      }
-      showToast("Email verified! Welcome to SheKitchen.", "success");
-      await redirectByRole(data.user.id);
-    } catch {
-      setOtpError("The code is incorrect or expired.");
     } finally {
       setLoading(false);
     }
@@ -225,11 +201,7 @@ export default function AuthPage() {
       <div className="grid grid-cols-2 gap-2 p-1 bg-stone-100 rounded-xl">
         <button
           type="button"
-          onClick={() => {
-            setMode("signin");
-            setLoginOtpSent(false);
-            setOtpError("");
-          }}
+          onClick={() => setMode("signin")}
           className={`rounded-lg font-medium text-sm min-h-[44px] ${
             mode === "signin" ? "bg-white shadow text-stone-900" : "text-stone-600"
           }`}
@@ -238,11 +210,7 @@ export default function AuthPage() {
         </button>
         <button
           type="button"
-          onClick={() => {
-            setMode("signup");
-            setSignupVerify(false);
-            setOtpError("");
-          }}
+          onClick={() => setMode("signup")}
           className={`rounded-lg font-medium text-sm min-h-[44px] ${
             mode === "signup" ? "bg-white shadow text-stone-900" : "text-stone-600"
           }`}
@@ -268,35 +236,7 @@ export default function AuthPage() {
       </div>
 
       {mode === "signin" && (
-        <>
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            {(
-              [
-                ["password", "Email & Password"],
-                ["email_otp", "Email Code"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => {
-                  setLoginTab(id);
-                  setLoginOtpSent(false);
-                  setOtpError("");
-                }}
-                className={`rounded-xl border py-2 font-semibold min-h-[44px] ${
-                  loginTab === id
-                    ? "border-brand-600 bg-brand-50 text-brand-700"
-                    : "border-stone-200 text-stone-600"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {loginTab === "password" && (
-            <form onSubmit={handlePasswordLogin} className="space-y-4">
+        <form onSubmit={handlePasswordLogin} className="space-y-4">
               <input
                 type="email"
                 value={email}
@@ -340,47 +280,9 @@ export default function AuthPage() {
                 {loading ? "Signing in..." : "Sign In"}
               </button>
             </form>
-          )}
-
-          {loginTab === "email_otp" && !loginOtpSent && (
-            <form onSubmit={handleSendLoginOtp} className="space-y-4">
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Email address"
-                required
-                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
-              />
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full rounded-xl bg-brand-600 text-white font-semibold py-2.5 hover:bg-brand-700 min-h-[44px]"
-              >
-                {loading ? "Sending..." : "Send 6-Digit Code"}
-              </button>
-            </form>
-          )}
-
-          {loginTab === "email_otp" && loginOtpSent && (
-            <OtpInput
-              title="Enter 6-digit code"
-              subtitle={`We sent a verification code to ${email}.`}
-              onVerify={handleVerifyLoginOtp}
-              onResend={async () => {
-                await supabase.auth.signInWithOtp({
-                  email,
-                  options: { shouldCreateUser: false },
-                });
-              }}
-              error={otpError}
-              loading={loading}
-            />
-          )}
-        </>
       )}
 
-      {mode === "signup" && !signupVerify && (
+      {mode === "signup" && (
         <form onSubmit={handleSignup} className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
             {(["customer", "chef"] as const).map((r) => (
@@ -472,19 +374,6 @@ export default function AuthPage() {
             {loading ? "Creating account..." : "Create Account"}
           </button>
         </form>
-      )}
-
-      {mode === "signup" && signupVerify && (
-        <OtpInput
-          title="Verify your email"
-          subtitle={`Enter the 6-digit confirmation code sent to ${email}.`}
-          onVerify={handleVerifySignupEmail}
-          onResend={async () => {
-            await supabase.auth.resend({ type: "signup", email });
-          }}
-          error={otpError}
-          loading={loading}
-        />
       )}
     </div>
   );

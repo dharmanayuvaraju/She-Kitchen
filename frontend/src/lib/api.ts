@@ -33,6 +33,13 @@ export async function apiFetch<T = unknown>(
       const errData = await res.json();
       if (typeof errData?.detail === "string") {
         message = errData.detail;
+      } else if (Array.isArray(errData?.detail) && errData.detail.length > 0) {
+        message = errData.detail
+          .map((e: { loc?: string[]; msg?: string }) => {
+            const field = e.loc ? e.loc[e.loc.length - 1] : "Field";
+            return `${field}: ${e.msg || "invalid"}`;
+          })
+          .join(", ");
       }
     } catch {
       // ignore non-JSON error body
