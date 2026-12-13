@@ -3,6 +3,7 @@
 import React, { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { BrandPotLoader } from "@/components/SplashLoader";
 
 export default function AuthCallbackPage() {
   const router = useRouter();
@@ -10,15 +11,32 @@ export default function AuthCallbackPage() {
   useEffect(() => {
     let active = true;
 
-    const routeUser = async (userId: string) => {
+    const routeUser = async (userId: string, portal: string | null) => {
       const { data: profile } = await supabase
         .from("profiles")
-        .select("role, phone")
+        .select("role, role_set, phone")
         .eq("id", userId)
         .single();
 
       if (!active) return;
-      if (!profile?.phone || !profile?.role) {
+
+      if (portal === "chef") {
+        if (profile?.role === "customer" && profile?.role_set) {
+          await supabase.auth.signOut();
+          router.replace("/chef/login?error=customer_account");
+          return;
+        }
+        if (!profile?.role_set) {
+          await supabase.rpc("set_initial_role", { p_role: "chef" });
+        }
+        router.replace("/chef");
+        return;
+      }
+
+      if (!profile?.role_set) {
+        await supabase.rpc("set_initial_role", { p_role: "customer" });
+      }
+      if (!profile?.phone) {
         router.replace("/auth/complete-profile");
         return;
       }
@@ -29,6 +47,7 @@ export default function AuthCallbackPage() {
 
     const handleCallback = async () => {
       const params = new URLSearchParams(window.location.search);
+      const portal = params.get("portal");
       const errParam = params.get("error");
       const errDesc = params.get("error_description");
       if (errParam || errDesc) {
@@ -40,14 +59,14 @@ export default function AuthCallbackPage() {
 
       const { data: sessionData } = await supabase.auth.getSession();
       if (sessionData.session?.user) {
-        await routeUser(sessionData.session.user.id);
+        await routeUser(sessionData.session.user.id, portal);
         return;
       }
 
       const { data: listener } = supabase.auth.onAuthStateChange(async (event, session) => {
         if ((event === "SIGNED_IN" || event === "INITIAL_SESSION") && session?.user) {
           listener.subscription.unsubscribe();
-          await routeUser(session.user.id);
+          await routeUser(session.user.id, portal);
         }
       });
 
@@ -70,9 +89,8 @@ export default function AuthCallbackPage() {
   }, [router]);
 
   return (
-    <div className="max-w-md mx-auto mt-12 bg-white rounded-2xl border border-stone-200 p-8 text-center">
-      <p className="font-semibold text-stone-800">Completing sign-in...</p>
-      <p className="text-sm text-stone-500 mt-1">Please wait a moment.</p>
+    <div className="min-h-[60vh] flex items-center justify-center">
+      <BrandPotLoader label="Completing sign-in..." />
     </div>
   );
 }

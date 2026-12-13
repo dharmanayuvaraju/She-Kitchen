@@ -3,8 +3,13 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
   body {
-    @apply bg-stone-50 text-stone-900 antialiased;
+    background-color: #FBF6EE;
+    color: #2B1D14;
+    @apply antialiased overflow-x-hidden;
   }
   button,
   a,
@@ -13,4 +18,9 @@
   textarea {
     min-height: 44px;
   }
+}
+
+.bg-grain {
+  background-image: radial-gradient(rgba(43, 29, 20, 0.04) 1px, transparent 0);
+  background-size: 20px 20px;
 }

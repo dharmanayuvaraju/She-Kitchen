@@ -2,11 +2,14 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { Star, MapPin, Sparkles, Search, Clock } from "lucide-react";
+import Image from "next/image";
+import { motion, useReducedMotion } from "framer-motion";
+import { Star, MapPin, Sparkles, Search, Clock, Utensils, ShieldCheck, Bike } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
 import { CardSkeleton } from "@/components/Skeleton";
+import { getFoodFallback } from "@/lib/foodImages";
 
 interface Restaurant {
   id: string;
@@ -30,6 +33,8 @@ interface RecDish {
   chef_id: string;
   name: string;
   price: number;
+  photo_url?: string;
+  category?: string;
   chefs: { id: string; kitchen_name: string };
 }
 
@@ -37,6 +42,7 @@ const CUISINE_CHIPS = ["All", "South Indian", "North Indian", "Biryani", "Thali"
 
 export default function HomePage() {
   const { showToast } = useToast();
+  const reduced = useReducedMotion();
 
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [recs, setRecs] = useState<RecDish[]>([]);
@@ -64,7 +70,10 @@ export default function HomePage() {
           .eq("id", data.user.id)
           .single()
           .then(({ data: p }) => {
-            if (p?.pincode) setPincode(p.pincode);
+            if (p?.pincode) {
+              setPincode(p.pincode);
+              setPinInput(p.pincode);
+            }
           });
       }
     });
@@ -106,103 +115,163 @@ export default function HomePage() {
   }, [loadData]);
 
   return (
-    <div className="space-y-6">
-      {/* Delivery Pincode Bar & Search */}
-      <section className="bg-white rounded-2xl border border-stone-200 p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm">
-            <MapPin className="w-4 h-4 text-brand-600" />
-            <span className="text-stone-600">Delivering to</span>
-            {editingPin ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!/^\d{6}$/.test(pinInput.trim())) {
-                    setPinError("Enter a valid 6-digit pincode.");
-                    return;
-                  }
-                  setPinError("");
-                  setPincode(pinInput.trim());
-                  setEditingPin(false);
-                }}
-                className="flex flex-col gap-1"
-              >
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    maxLength={6}
-                    value={pinInput}
-                    onChange={(e) => {
-                      setPinInput(e.target.value.replace(/\D/g, ""));
+    <div className="space-y-10">
+      {/* Handcrafted Hero */}
+      <section className="relative rounded-3xl bg-white border border-stone-200/80 p-6 sm:p-8 shadow-warm bg-grain overflow-hidden">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+          <div className="md:col-span-7 space-y-4">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-turmeric/15 text-cocoa text-xs font-semibold">
+              <Utensils className="w-3.5 h-3.5 text-chilli" /> Ghar ka khana, made fresh daily
+            </span>
+            <h1 className="font-serif text-3xl sm:text-4xl font-bold text-cocoa leading-tight">
+              Home-cooked meals, made by the women next door
+            </h1>
+            <p className="text-sm sm:text-base text-stone-600 max-w-lg">
+              Verified neighbourhood kitchens cooking small-batch regional thalis, biryanis, and tiffins.
+            </p>
+
+            {/* Pincode & Search inside Hero */}
+            <div className="space-y-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <MapPin className="w-4 h-4 text-chilli" />
+                <span className="text-stone-600">Delivering to</span>
+                {editingPin ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!/^\d{6}$/.test(pinInput.trim())) {
+                        setPinError("Enter a valid 6-digit pincode.");
+                        return;
+                      }
                       setPinError("");
+                      setPincode(pinInput.trim());
+                      setEditingPin(false);
                     }}
-                    className="w-28 rounded-lg border border-stone-300 px-2 py-1 text-sm"
-                  />
-                  <button type="submit" className="text-xs font-semibold text-brand-600 px-2 min-h-[44px]">
-                    Save
-                  </button>
-                </div>
-                {pinError && <p className="text-xs text-red-600">{pinError}</p>}
-              </form>
-            ) : (
-              <>
-                <strong className="text-stone-900">{pincode}</strong>
-                <button
-                  onClick={() => setEditingPin(true)}
-                  className="text-xs font-semibold text-brand-600 hover:underline px-2 min-h-[44px]"
-                >
-                  Change
-                </button>
-              </>
-            )}
+                    className="flex flex-col gap-1"
+                  >
+                    <div className="flex items-center gap-2">
+                      <label htmlFor="hero-pincode" className="sr-only">Delivery pincode</label>
+                      <input
+                        id="hero-pincode"
+                        type="text"
+                        maxLength={6}
+                        value={pinInput}
+                        onChange={(e) => {
+                          setPinInput(e.target.value.replace(/\D/g, ""));
+                          setPinError("");
+                        }}
+                        className="w-28 rounded-lg border border-stone-300 px-2 py-1 text-sm"
+                      />
+                      <button type="submit" className="text-xs font-semibold text-chilli px-2 min-h-[44px]">
+                        Save
+                      </button>
+                    </div>
+                    {pinError && <p className="text-xs text-chilli">{pinError}</p>}
+                  </form>
+                ) : (
+                  <>
+                    <strong className="text-cocoa">{pincode}</strong>
+                    <button
+                      onClick={() => setEditingPin(true)}
+                      className="text-xs font-semibold text-chilli hover:underline px-2 min-h-[44px]"
+                    >
+                      Change
+                    </button>
+                  </>
+                )}
+              </div>
+
+              <div id="search-box" className="relative">
+                <label htmlFor="home-search" className="sr-only">Search kitchens or dishes</label>
+                <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  id="home-search"
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search kitchens, areas, or dishes (e.g. biryani)..."
+                  className="w-full rounded-xl border border-stone-300 bg-cream/60 pl-10 pr-4 py-2.5 text-sm min-h-[44px] focus:border-chilli focus:outline-none"
+                />
+              </div>
+            </div>
           </div>
-        </div>
 
-        <div className="relative">
-          <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search home kitchens or areas..."
-            className="w-full rounded-xl border border-stone-300 pl-10 pr-4 py-2 text-sm min-h-[44px]"
-          />
-        </div>
-
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {CUISINE_CHIPS.map((c) => (
-            <button
-              key={c}
-              onClick={() => setSelectedCuisine(c)}
-              className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap min-h-[44px] ${
-                selectedCuisine === c
-                  ? "bg-brand-600 text-white"
-                  : "bg-stone-100 text-stone-700 hover:bg-stone-200"
-              }`}
-            >
-              {c}
-            </button>
-          ))}
+          <div className="md:col-span-5 grid grid-cols-2 gap-3">
+            <div className="relative h-36 sm:h-44 rounded-2xl overflow-hidden shadow-sm">
+              <Image
+                src={getFoodFallback("thali")}
+                alt="Traditional home-cooked thali"
+                fill
+                className="object-cover"
+                sizes="(max-width: 768px) 50vw, 25vw"
+              />
+            </div>
+            <div className="relative h-36 sm:h-44 rounded-2xl overflow-hidden shadow-sm mt-4">
+              <Image
+                src={getFoodFallback("biryani")}
+                alt="Aromatic home-style biryani"
+                fill
+                className="object-cover"
+                sizes="(max-width: 768px) 50vw, 25vw"
+              />
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* Recommended for you rail */}
+      {/* Cuisine Chips with animated active pill */}
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {CUISINE_CHIPS.map((c) => {
+          const active = selectedCuisine === c;
+          return (
+            <button
+              key={c}
+              onClick={() => setSelectedCuisine(c)}
+              className={`relative px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap min-h-[44px] transition ${
+                active ? "text-white" : "bg-white border border-stone-200 text-cocoa hover:border-turmeric"
+              }`}
+            >
+              {active && (
+                <motion.span
+                  layoutId="active-cuisine-pill"
+                  transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 400, damping: 30 }}
+                  className="absolute inset-0 rounded-full bg-chilli -z-0"
+                />
+              )}
+              <span className="relative z-10">{c}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* What's cooking today (Recommended rail) */}
       {recs.length > 0 && (
         <section className="space-y-3">
-          <h2 className="text-lg font-bold flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-brand-600" />
-            Recommended for you
+          <h2 className="font-serif text-xl font-bold flex items-center gap-2 text-cocoa">
+            <Sparkles className="w-5 h-5 text-turmeric" />
+            What&apos;s cooking today
           </h2>
-          <div className="flex gap-3 overflow-x-auto pb-2">
+          <div className="flex gap-4 overflow-x-auto pb-2">
             {recs.map((d) => (
               <Link
                 key={d.id}
                 href={`/restaurant/${d.chef_id}`}
-                className="min-w-[210px] bg-white rounded-2xl border border-stone-200 p-3.5 hover:shadow-sm shrink-0"
+                className="min-w-[200px] bg-white rounded-2xl border border-stone-200 overflow-hidden hover:shadow-warm transition shrink-0"
               >
-                <p className="font-semibold text-stone-900 text-sm">{d.name}</p>
-                <p className="text-xs text-stone-500 mt-0.5">{d.chefs.kitchen_name}</p>
-                <p className="font-bold text-brand-700 text-sm mt-2">₹{d.price}</p>
+                <div className="relative h-28 w-full">
+                  <Image
+                    src={d.photo_url || getFoodFallback(d.category)}
+                    alt={d.name}
+                    fill
+                    className="object-cover"
+                    sizes="200px"
+                  />
+                </div>
+                <div className="p-3">
+                  <p className="font-semibold text-cocoa text-sm truncate">{d.name}</p>
+                  <p className="text-xs text-stone-500 truncate">{d.chefs.kitchen_name}</p>
+                  <p className="font-bold text-chilli text-sm mt-1">₹{d.price}</p>
+                </div>
               </Link>
             ))}
           </div>
@@ -210,91 +279,99 @@ export default function HomePage() {
       )}
 
       {/* Restaurants Near You */}
-      <section className="space-y-3">
-        <h2 className="text-xl font-bold text-stone-900">Restaurants near you</h2>
+      <section className="space-y-4">
+        <h2 className="font-serif text-2xl font-bold text-cocoa">Kitchens near you</h2>
 
         {loading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {Array.from({ length: 6 }).map((_, i) => (
               <CardSkeleton key={i} />
             ))}
           </div>
         ) : fetchError ? (
           <div className="bg-white rounded-2xl border border-red-200 p-8 text-center space-y-3">
-            <p className="font-semibold text-red-800">{fetchError}</p>
+            <p className="font-semibold text-chilli">{fetchError}</p>
             <button
               onClick={loadData}
-              className="px-5 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold min-h-[44px]"
+              className="px-5 py-2 rounded-xl bg-chilli text-white text-sm font-semibold min-h-[44px]"
             >
               Retry
             </button>
           </div>
         ) : restaurants.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center space-y-3">
-            <p className="font-semibold text-stone-800">No kitchens found.</p>
-            <p className="text-sm text-stone-500">Try another pincode or clear your search.</p>
+          <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-3">
+            <svg viewBox="0 0 64 64" className="w-14 h-14 mx-auto text-stone-300" fill="none">
+              <circle cx="32" cy="32" r="24" stroke="currentColor" strokeWidth="3" />
+              <circle cx="32" cy="32" r="14" stroke="currentColor" strokeWidth="2" strokeDasharray="4 4" />
+            </svg>
+            <p className="font-serif text-lg font-bold text-cocoa">No kitchens found</p>
+            <p className="text-sm text-stone-500">Try another pincode or clear your search filters.</p>
             {(search || selectedCuisine !== "All") && (
               <button
                 onClick={() => {
                   setSearch("");
                   setSelectedCuisine("All");
                 }}
-                className="px-4 py-2 rounded-xl bg-brand-50 text-brand-700 text-xs font-semibold min-h-[44px]"
+                className="px-4 py-2 rounded-xl bg-chilli/10 text-chilli text-xs font-semibold min-h-[44px]"
               >
                 Clear filters
               </button>
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {restaurants.map((r) => {
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {restaurants.map((r, idx) => {
               const isOpen = r.is_open !== false;
               const eta = (r.prep_time_minutes || 20) + 10;
+              const coverSrc = r.cover_url || getFoodFallback(r.cuisines);
               const cardContent = (
-                <div
-                  className={`bg-white rounded-2xl border border-stone-200 overflow-hidden transition ${
-                    isOpen ? "hover:shadow-md cursor-pointer" : "opacity-55 grayscale cursor-not-allowed"
+                <motion.div
+                  initial={reduced ? undefined : { opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.25, delay: Math.min(idx * 0.04, 0.2) }}
+                  whileHover={isOpen && !reduced ? { y: -3 } : undefined}
+                  whileTap={isOpen && !reduced ? { scale: 0.98 } : undefined}
+                  className={`bg-white rounded-2xl border border-stone-200/90 overflow-hidden shadow-warm transition ${
+                    isOpen ? "cursor-pointer" : "opacity-55 grayscale cursor-not-allowed"
                   }`}
                 >
-                  {r.cover_url ? (
-                    <img src={r.cover_url} alt={r.kitchen_name} className="w-full h-40 object-cover" />
-                  ) : (
-                    <div className="w-full h-36 bg-gradient-to-br from-amber-100 to-orange-100 flex items-center justify-center text-brand-800 font-bold text-lg px-4 text-center">
-                      {r.kitchen_name}
-                    </div>
-                  )}
+                  <div className="relative h-44 w-full">
+                    <Image
+                      src={coverSrc}
+                      alt={r.kitchen_name}
+                      fill
+                      className="object-cover"
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                    />
+                    <span
+                      className={`absolute top-3 right-3 text-xs px-2.5 py-1 rounded-full font-semibold shadow-sm ${
+                        isOpen ? "bg-curry text-white" : "bg-stone-800/80 text-white"
+                      }`}
+                    >
+                      {isOpen ? "Open" : "Closed"}
+                    </span>
+                  </div>
                   <div className="p-4 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-bold text-stone-900">{r.kitchen_name}</h3>
-                      <span
-                        className={`text-xs px-2 py-0.5 rounded-full font-semibold shrink-0 ${
-                          isOpen ? "bg-emerald-50 text-emerald-700" : "bg-stone-200 text-stone-600"
-                        }`}
-                      >
-                        {isOpen ? "Open" : "Closed"}
-                      </span>
-                    </div>
-
+                    <h3 className="font-serif text-lg font-bold text-cocoa truncate">{r.kitchen_name}</h3>
                     <p className="text-xs text-stone-500 truncate">
                       {(r.cuisines && r.cuisines.length > 0 ? r.cuisines : ["Home-cooked"]).join(", ")} • {r.area}
                     </p>
-
                     <div className="flex items-center justify-between text-xs text-stone-700 pt-1">
-                      <span className="flex items-center gap-1 font-semibold text-amber-600">
-                        <Star className="w-3.5 h-3.5 fill-amber-500" />
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-curry/10 text-curry font-bold">
+                        <Star className="w-3.5 h-3.5 fill-curry" />
                         {r.rating_avg || "New"} ({r.rating_count})
                       </span>
                       <span className="flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5" /> {eta} mins
+                        <Clock className="w-3.5 h-3.5 text-stone-400" /> {eta} mins
                       </span>
                       <span>₹{r.price_for_two || 250} for two</span>
                     </div>
-                    <div className="flex items-center justify-between text-[11px] text-stone-500">
+                    <div className="flex items-center justify-between text-[11px] text-stone-500 pt-1 border-t border-stone-100">
                       <span>Delivery: ₹{r.delivery_fee ?? 30}</span>
                       {(r.min_order ?? 0) > 0 && <span>Min order: ₹{r.min_order}</span>}
                     </div>
                   </div>
-                </div>
+                </motion.div>
               );
 
               return isOpen ? (
@@ -307,6 +384,56 @@ export default function HomePage() {
             })}
           </div>
         )}
+      </section>
+
+      {/* Meet our home chefs */}
+      {restaurants.length > 0 && (
+        <section className="space-y-4">
+          <h2 className="font-serif text-xl font-bold text-cocoa">Meet our home chefs</h2>
+          <div className="flex gap-4 overflow-x-auto pb-2">
+            {restaurants.slice(0, 6).map((r) => (
+              <Link
+                key={r.id}
+                href={`/restaurant/${r.id}`}
+                className="min-w-[160px] bg-white rounded-2xl border border-stone-200 p-4 flex flex-col items-center text-center gap-2 hover:shadow-warm shrink-0"
+              >
+                <div className="w-14 h-14 rounded-full bg-turmeric/20 text-cocoa font-serif font-bold text-xl flex items-center justify-center">
+                  {r.kitchen_name.charAt(0)}
+                </div>
+                <p className="font-semibold text-xs text-cocoa line-clamp-1">{r.kitchen_name}</p>
+                <p className="text-[11px] text-stone-500">{r.area}</p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* How it works */}
+      <section className="bg-white rounded-3xl border border-stone-200 p-6 sm:p-8 space-y-5">
+        <h2 className="font-serif text-xl font-bold text-cocoa text-center">How SheKitchen works</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 text-center">
+          <div className="space-y-2">
+            <div className="w-12 h-12 rounded-2xl bg-turmeric/15 text-cocoa mx-auto flex items-center justify-center">
+              <ShieldCheck className="w-6 h-6 text-curry" />
+            </div>
+            <h3 className="font-semibold text-sm text-cocoa">1. FSSAI-verified kitchens</h3>
+            <p className="text-xs text-stone-500">Every home chef is verified before their kitchen goes live.</p>
+          </div>
+          <div className="space-y-2">
+            <div className="w-12 h-12 rounded-2xl bg-chilli/10 text-chilli mx-auto flex items-center justify-center">
+              <Utensils className="w-6 h-6" />
+            </div>
+            <h3 className="font-semibold text-sm text-cocoa">2. Cooked fresh to order</h3>
+            <p className="text-xs text-stone-500">Small-batch home meals prepared with clean ingredients.</p>
+          </div>
+          <div className="space-y-2">
+            <div className="w-12 h-12 rounded-2xl bg-curry/10 text-curry mx-auto flex items-center justify-center">
+              <Bike className="w-6 h-6" />
+            </div>
+            <h3 className="font-semibold text-sm text-cocoa">3. Tracked to your door</h3>
+            <p className="text-xs text-stone-500">Live kitchen status updates from stove to doorstep.</p>
+          </div>
+        </div>
       </section>
     </div>
   );

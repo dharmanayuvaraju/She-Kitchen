@@ -287,6 +287,35 @@ export default function RestaurantPage() {
           </div>
         </div>
       )}
+      {/* Dish Reviews Modal */}
+      {reviewDish && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white rounded-t-3xl sm:rounded-2xl max-w-md w-full p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="font-serif text-lg font-bold text-cocoa">{reviewDish.name} — Reviews</h3>
+              <button onClick={() => setReviewDish(null)} className="text-sm font-semibold text-stone-500 min-h-[44px] px-2">
+                Close
+              </button>
+            </div>
+            {!reviewDish.reviews || reviewDish.reviews.length === 0 ? (
+              <p className="text-sm text-stone-500">No reviews yet for this dish.</p>
+            ) : (
+              <div className="space-y-3">
+                {reviewDish.reviews.map((r) => (
+                  <div key={r.id} className="p-3 rounded-xl bg-cream border border-stone-200 space-y-1">
+                    <div className="flex justify-between text-xs font-semibold">
+                      <span>{r.customer_name}</span>
+                      <span className="text-turmeric">★ {r.stars}/5</span>
+                    </div>
+                    {r.review && <p className="text-sm text-stone-700">{r.review}</p>}
+                    <p className="text-[11px] text-stone-400">{new Date(r.created_at).toLocaleDateString()}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
