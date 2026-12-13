@@ -33,7 +33,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       setTimeout(() => {
         setToasts((curr) => curr.filter((t) => t.id !== id));
       }, 4000);
-      return [...prev.slice(-1), { id, message, type }];
+      return [...prev, { id, message, type }];
     });
   }, []);
 

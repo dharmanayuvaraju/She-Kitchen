@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useToast } from "@/components/ToastProvider";
@@ -12,6 +13,37 @@ export default function ResetPasswordPage() {
   const [confirm, setConfirm] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [linkExpired, setLinkExpired] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("error") || params.get("error_description")) {
+      setLinkExpired(true);
+      return;
+    }
+    supabase.auth.getSession().then(({ data }) => {
+      if (!data.session) {
+        setLinkExpired(true);
+      }
+    });
+  }, []);
+
+  if (linkExpired) {
+    return (
+      <div className="max-w-md mx-auto mt-10 bg-white rounded-2xl border border-red-200 p-6 shadow-sm space-y-4 text-center">
+        <h1 className="text-xl font-bold text-stone-900">Reset link expired</h1>
+        <p className="text-sm text-stone-600">
+          This password reset link is invalid or has expired. Please request a new one.
+        </p>
+        <Link
+          href="/auth"
+          className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-brand-600 text-white font-semibold text-sm min-h-[44px]"
+        >
+          Back to Sign In
+        </Link>
+      </div>
+    );
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

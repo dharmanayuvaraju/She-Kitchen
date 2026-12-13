@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { useToast } from "./ToastProvider";
 
 export interface CartItem {
   dish_id: string;
@@ -38,6 +39,7 @@ export function useCart() {
 const CART_STORAGE_KEY = "shekitchen_cart";
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
+  const { showToast } = useToast();
   const [items, setItems] = useState<CartItem[]>([]);
   const [hydrated, setHydrated] = useState(false);
 
@@ -56,21 +58,27 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             .then(({ data }) => {
               if (!data) return;
               const byId = new Map(data.map((d) => [d.id, d]));
-              setItems((curr) =>
-                curr
+              setItems((curr) => {
+                let changed = false;
+                const next = curr
                   .filter((i) => {
                     const d = byId.get(i.dish_id);
-                    return d && d.is_available && !d.sold_out && (d.stock_count ?? 0) > 0;
+                    const ok = d && d.is_available && !d.sold_out && (d.stock_count ?? 0) > 0;
+                    if (!ok) changed = true;
+                    return ok;
                   })
                   .map((i) => {
                     const d = byId.get(i.dish_id)!;
-                    return {
-                      ...i,
-                      price: Number(d.price),
-                      qty: Math.min(i.qty, d.stock_count ?? i.qty),
-                    };
-                  })
-              );
+                    const newPrice = Number(d.price);
+                    const newQty = Math.min(i.qty, d.stock_count ?? i.qty);
+                    if (newPrice !== i.price || newQty !== i.qty) changed = true;
+                    return { ...i, price: newPrice, qty: newQty };
+                  });
+                if (changed) {
+                  showToast("Your cart was updated based on current menu availability.", "info");
+                }
+                return next;
+              });
             });
         }
       }

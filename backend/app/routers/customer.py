@@ -319,8 +319,22 @@ def place_order(body: PlaceOrderIn, user: CurrentUser = Depends(require_roles("c
         ).execute()
         return {"order": rpc_res.data}
     except Exception as exc:
-        msg = str(exc)
-        raise HTTPException(status_code=400, detail=msg if msg else "Could not place order.")
+        raw = str(exc)
+        known_phrases = (
+            "not currently accepting orders",
+            "currently closed",
+            "sold out or unavailable",
+            "Only ",
+            "Minimum order amount",
+            "quantity must be between",
+            "Invalid payment method",
+            "not eligible to place orders",
+            "at least one item",
+        )
+        for phrase in known_phrases:
+            if phrase in raw:
+                raise HTTPException(status_code=400, detail=raw.split("\n")[0])
+        raise HTTPException(status_code=500, detail="Could not place order. Please try again.")
 
 
 @router.get("/orders")
@@ -360,8 +374,8 @@ def get_my_order(order_id: str, user: CurrentUser = Depends(require_roles("custo
         .data
         or []
     )
-    rating = sb.table("ratings").select("*").eq("order_id", order_id).limit(1).execute().data
-    return {"order": res.data[0], "history": history, "rating": rating[0] if rating else None}
+    ratings = sb.table("ratings").select("*").eq("order_id", order_id).execute().data or []
+    return {"order": res.data[0], "history": history, "ratings": ratings}
 
 
 @router.post("/ratings", status_code=status.HTTP_201_CREATED)

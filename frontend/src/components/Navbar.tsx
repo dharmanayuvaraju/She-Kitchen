@@ -59,7 +59,7 @@ export function Navbar() {
           <span>SheKitchen</span>
         </Link>
 
-        <nav className="flex items-center gap-1 sm:gap-3 text-sm font-medium">
+        <nav className="hidden sm:flex items-center gap-3 text-sm font-medium">
           <Link
             href="/"
             className="px-3 py-2 rounded-xl hover:bg-stone-100 min-h-[44px] flex items-center"
@@ -111,7 +111,7 @@ export function Navbar() {
               className="px-3 py-2 rounded-xl border border-stone-200 hover:bg-stone-100 min-h-[44px] flex items-center gap-1.5 text-stone-700"
             >
               <LogOut className="w-4 h-4" />
-              <span className="hidden sm:inline">Sign out</span>
+              <span>Sign out</span>
             </button>
           ) : (
             <Link
@@ -123,7 +123,66 @@ export function Navbar() {
             </Link>
           )}
         </nav>
+
+        {/* Mobile controls */}
+        <div className="flex sm:hidden items-center gap-2">
+          {(!role || role === "customer") && (
+            <Link
+              href="/cart"
+              className="px-3 py-2 rounded-xl bg-brand-50 text-brand-700 min-h-[44px] flex items-center gap-1 text-sm font-medium"
+            >
+              <ShoppingBag className="w-4 h-4" />
+              <span>{totalCount}</span>
+            </Link>
+          )}
+          <button
+            type="button"
+            onClick={() => setMobileOpen((o) => !o)}
+            aria-label="Toggle menu"
+            className="p-2 rounded-xl border border-stone-200 min-h-[44px] min-w-[44px] flex items-center justify-center"
+          >
+            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
       </div>
+
+      {mobileOpen && (
+        <div className="sm:hidden border-t border-stone-200 bg-white px-4 py-3 space-y-2 text-sm font-medium">
+          <Link href="/" onClick={() => setMobileOpen(false)} className="block py-2 px-3 rounded-xl hover:bg-stone-100 min-h-[44px]">
+            Browse
+          </Link>
+          {role === "customer" && (
+            <Link href="/orders" onClick={() => setMobileOpen(false)} className="block py-2 px-3 rounded-xl hover:bg-stone-100 min-h-[44px]">
+              Orders
+            </Link>
+          )}
+          {role === "chef" && (
+            <Link href="/chef" onClick={() => setMobileOpen(false)} className="block py-2 px-3 rounded-xl hover:bg-stone-100 min-h-[44px]">
+              Chef Portal
+            </Link>
+          )}
+          {role === "admin" && (
+            <Link href="/admin" onClick={() => setMobileOpen(false)} className="block py-2 px-3 rounded-xl hover:bg-stone-100 min-h-[44px]">
+              Admin
+            </Link>
+          )}
+          {email ? (
+            <button
+              onClick={() => {
+                setMobileOpen(false);
+                handleSignOut();
+              }}
+              className="w-full text-left py-2 px-3 rounded-xl text-red-600 hover:bg-red-50 min-h-[44px]"
+            >
+              Sign out
+            </button>
+          ) : (
+            <Link href="/auth" onClick={() => setMobileOpen(false)} className="block py-2 px-3 rounded-xl bg-brand-600 text-white text-center min-h-[44px]">
+              Sign in
+            </Link>
+          )}
+        </div>
+      )}
     </header>
   );
 }

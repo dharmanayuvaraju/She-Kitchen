@@ -73,6 +73,8 @@ export default function AdminPortalPage() {
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [reviews, setReviews] = useState<AdminReview[]>([]);
+  const [rejectChefId, setRejectChefId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
 
   const loadAll = useCallback(async () => {
     const { data: sessionData } = await supabase.auth.getSession();
@@ -104,17 +106,19 @@ export default function AdminPortalPage() {
     loadAll();
   }, [loadAll]);
 
-  const decideChef = async (chefId: string, status: "approved" | "rejected") => {
-    let rejection_reason = "";
-    if (status === "rejected") {
-      rejection_reason = window.prompt("Enter rejection reason:") || "";
-      if (!rejection_reason.trim()) return;
+  const decideChef = async (chefId: string, status: "approved" | "rejected", reason = "") => {
+    if (status === "rejected" && !reason.trim()) {
+      setRejectChefId(chefId);
+      setRejectReason("");
+      return;
     }
     try {
       await apiFetch(`/api/admin/verifications/${chefId}`, {
         method: "PATCH",
-        body: JSON.stringify({ status, rejection_reason }),
+        body: JSON.stringify({ status, rejection_reason: reason.trim() }),
       });
+      setRejectChefId(null);
+      setRejectReason("");
       showToast(`Chef ${status}.`, "success");
       loadAll();
     } catch (err: unknown) {
@@ -336,6 +340,33 @@ export default function AdminPortalPage() {
               </button>
             </div>
           ))}
+        </div>
+      )}
+
+      {rejectChefId && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 space-y-4">
+            <h3 className="text-lg font-bold">Reject Chef Verification</h3>
+            <textarea
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              rows={3}
+              placeholder="Enter rejection reason..."
+              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+            />
+            <div className="flex gap-3">
+              <button onClick={() => setRejectChefId(null)} className="flex-1 rounded-xl border py-2 text-sm min-h-[44px]">
+                Cancel
+              </button>
+              <button
+                onClick={() => decideChef(rejectChefId, "rejected", rejectReason)}
+                disabled={!rejectReason.trim()}
+                className="flex-1 rounded-xl bg-red-600 text-white py-2 text-sm font-semibold disabled:opacity-50 min-h-[44px]"
+              >
+                Confirm Reject
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

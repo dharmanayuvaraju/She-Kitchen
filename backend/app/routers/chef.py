@@ -202,6 +202,21 @@ def list_my_dishes(user: CurrentUser = Depends(require_roles("chef"))):
     return {"dishes": dishes}
 
 
+def _verify_category_ownership(sb, category_id: str | None, chef_id: str) -> None:
+    if not category_id:
+        return
+    cat = (
+        sb.table("menu_categories")
+        .select("id")
+        .eq("id", category_id)
+        .eq("chef_id", chef_id)
+        .limit(1)
+        .execute()
+    )
+    if not cat.data:
+        raise HTTPException(status_code=400, detail="Invalid category for this kitchen.")
+
+
 @router.post("/dishes", status_code=status.HTTP_201_CREATED)
 def create_dish(body: DishIn, user: CurrentUser = Depends(require_roles("chef"))):
     chef = _get_chef_for_user(user.id)
@@ -213,6 +228,7 @@ def create_dish(body: DishIn, user: CurrentUser = Depends(require_roles("chef"))
             detail="Your kitchen must be approved by an admin before publishing dishes.",
         )
     sb = get_supabase_admin()
+    _verify_category_ownership(sb, body.category_id, chef["id"])
     payload = body.model_dump()
     payload["stock_count"] = body.quantity_available
     payload["sold_out"] = body.quantity_available <= 0
@@ -243,6 +259,8 @@ def update_dish(
     if "quantity_available" in payload:
         payload["stock_count"] = payload["quantity_available"]
         payload["sold_out"] = payload["quantity_available"] <= 0
+    if "category_id" in payload:
+        _verify_category_ownership(sb, payload["category_id"], chef["id"])
     res = (
         sb.table("dishes")
         .update(payload)
@@ -265,6 +283,16 @@ def delete_dish(dish_id: str, user: CurrentUser = Depends(require_roles("chef"))
     if not res.data:
         raise HTTPException(status_code=404, detail="Dish not found.")
     return {"deleted": True}
+
+
+@router.patch("/kitchen/open")
+def toggle_kitchen_open(is_open: bool, user: CurrentUser = Depends(require_roles("chef"))):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        raise HTTPException(status_code=404, detail="Kitchen profile not found.")
+    sb = get_supabase_admin()
+    res = sb.table("chefs").update({"is_open": is_open}).eq("id", chef["id"]).execute()
+    return {"chef": res.data[0]}
 
 
 @router.get("/orders")

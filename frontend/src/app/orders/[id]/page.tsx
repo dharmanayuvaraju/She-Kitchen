@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { CheckCircle2, Clock, Star, ArrowLeft, Phone, MapPin } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -37,37 +37,48 @@ interface HistoryEntry {
 
 interface Rating {
   id: string;
+  dish_id: string;
   stars: number;
   review: string;
 }
 
 export default function OrderTrackingPage() {
   const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const { showToast } = useToast();
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const [rating, setRating] = useState<Rating | null>(null);
+  const [ratings, setRatings] = useState<Rating[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const [selectedDishId, setSelectedDishId] = useState("");
   const [stars, setStars] = useState(5);
   const [review, setReview] = useState("");
   const [submittingRating, setSubmittingRating] = useState(false);
 
   const loadOrder = useCallback(async () => {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) {
+      router.replace(`/auth?next=/orders/${id}`);
+      return;
+    }
     try {
-      const res = await apiFetch<{ order: OrderDetail; history: HistoryEntry[]; rating: Rating | null }>(
+      const res = await apiFetch<{ order: OrderDetail; history: HistoryEntry[]; ratings: Rating[] }>(
         `/api/customer/orders/${id}`
       );
       setOrder(res.order);
       setHistory(res.history || []);
-      setRating(res.rating);
+      setRatings(res.ratings || []);
+      if (res.order.order_items.length > 0 && !selectedDishId) {
+        setSelectedDishId(res.order.order_items[0].dish_id);
+      }
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Order not found.", "error");
     } finally {
       setLoading(false);
     }
-  }, [id, showToast]);
+  }, [id, router, selectedDishId, showToast]);
 
   useEffect(() => {
     loadOrder();
@@ -98,19 +109,20 @@ export default function OrderTrackingPage() {
 
   const handleRate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!order || order.order_items.length === 0) return;
+    if (!order || !selectedDishId) return;
     setSubmittingRating(true);
     try {
       const res = await apiFetch<{ rating: Rating }>("/api/customer/ratings", {
         method: "POST",
         body: JSON.stringify({
           order_id: order.id,
-          dish_id: order.order_items[0].dish_id,
+          dish_id: selectedDishId,
           stars,
           review: review.trim(),
         }),
       });
-      setRating(res.rating);
+      setRatings((prev) => [...prev, res.rating]);
+      setReview("");
       showToast("Thank you for your review!", "success");
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not submit review.", "error");
@@ -244,14 +256,41 @@ export default function OrderTrackingPage() {
       {/* Rate & Review after delivery */}
       {order.status === "delivered" && (
         <div className="bg-white rounded-2xl border border-stone-200 p-6 space-y-4">
-          <h2 className="text-lg font-bold">Rate your meal</h2>
-          {rating ? (
-            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm">
-              <p className="font-semibold text-emerald-900">You rated this order {rating.stars}/5 ★</p>
-              {rating.review && <p className="text-emerald-800 mt-1">{rating.review}</p>}
+          <h2 className="text-lg font-bold">Rate your dishes</h2>
+          {ratings.length > 0 && (
+            <div className="space-y-2">
+              {ratings.map((r) => {
+                const dName = order.order_items.find((i) => i.dish_id === r.dish_id)?.dish_name_snapshot || "Dish";
+                return (
+                  <div key={r.id} className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-sm">
+                    <p className="font-semibold text-emerald-900">{dName}: {r.stars}/5 ★</p>
+                    {r.review && <p className="text-emerald-800 mt-0.5">{r.review}</p>}
+                  </div>
+                );
+              })}
             </div>
-          ) : (
+          )}
+          {order.order_items.some((i) => !ratings.some((r) => r.dish_id === i.dish_id)) && (
             <form onSubmit={handleRate} className="space-y-4">
+              <div>
+                <label htmlFor="rate-dish" className="block text-sm font-medium text-stone-700 mb-1">
+                  Select Dish
+                </label>
+                <select
+                  id="rate-dish"
+                  value={selectedDishId}
+                  onChange={(e) => setSelectedDishId(e.target.value)}
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+                >
+                  {order.order_items
+                    .filter((i) => !ratings.some((r) => r.dish_id === i.dish_id))
+                    .map((i) => (
+                      <option key={i.dish_id} value={i.dish_id}>
+                        {i.dish_name_snapshot}
+                      </option>
+                    ))}
+                </select>
+              </div>
               <div className="flex gap-2">
                 {[1, 2, 3, 4, 5].map((s) => (
                   <button

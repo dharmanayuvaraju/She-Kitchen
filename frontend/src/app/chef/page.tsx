@@ -16,6 +16,7 @@ interface ChefProfile {
   rejection_reason: string;
   area: string;
   pincode: string;
+  is_open?: boolean;
   rating_avg: number;
   rating_count: number;
 }
@@ -80,7 +81,9 @@ export default function ChefPortalPage() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<"kanban" | "menu" | "inventory" | "reviews">("kanban");
 
-  // Registration / Resubmission
+  // Reject modal
+  const [rejectOrderId, setRejectOrderId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
   const [kitchenName, setKitchenName] = useState("");
   const [bio, setBio] = useState("");
   const [fssaiNumber, setFssaiNumber] = useState("");
@@ -206,21 +209,58 @@ export default function ChefPortalPage() {
     }
   };
 
-  const handleOrderAction = async (orderId: string, status: string) => {
-    let rejection_reason = "";
-    if (status === "rejected") {
-      rejection_reason = window.prompt("Reason for rejecting this order:") || "";
-      if (!rejection_reason.trim()) return;
+  const handleOrderAction = async (orderId: string, status: string, reason = "") => {
+    if (status === "rejected" && !reason.trim()) {
+      setRejectOrderId(orderId);
+      setRejectReason("");
+      return;
     }
     try {
       await apiFetch(`/api/chef/orders/${orderId}/status`, {
         method: "PATCH",
-        body: JSON.stringify({ status, rejection_reason }),
+        body: JSON.stringify({ status, rejection_reason: reason.trim() }),
       });
+      setRejectOrderId(null);
+      setRejectReason("");
       showToast(`Order moved to ${status.replace(/_/g, " ")}.`, "success");
       loadChefData();
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not update order.", "error");
+    }
+  };
+
+  const handleToggleKitchenOpen = async () => {
+    if (!chef) return;
+    const nextOpen = !(chef.is_open !== false);
+    try {
+      await apiFetch(`/api/chef/kitchen/open?is_open=${nextOpen}`, { method: "PATCH" });
+      showToast(`Kitchen is now ${nextOpen ? "Open" : "Closed"}.`, "success");
+      loadChefData();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Could not update kitchen status.", "error");
+    }
+  };
+
+  const handleToggleDishAvailability = async (d: Dish) => {
+    try {
+      await apiFetch(`/api/chef/dishes/${d.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_available: !d.is_available }),
+      });
+      showToast(`${d.name} is now ${!d.is_available ? "available" : "hidden"}.`, "success");
+      loadChefData();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Could not update dish.", "error");
+    }
+  };
+
+  const handleDeleteDish = async (dishId: string) => {
+    try {
+      await apiFetch(`/api/chef/dishes/${dishId}`, { method: "DELETE" });
+      showToast("Dish deleted.", "info");
+      loadChefData();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Could not delete dish.", "error");
     }
   };
 
@@ -321,8 +361,20 @@ export default function ChefPortalPage() {
               <input type="text" value={area} onChange={(e) => setArea(e.target.value)} placeholder="Area" required className="rounded-xl border px-3 py-2 text-sm" />
               <input type="text" value={pincode} onChange={(e) => setPincode(e.target.value)} placeholder="Pincode" required className="rounded-xl border px-3 py-2 text-sm" />
             </div>
-            <input type="file" onChange={(e) => setFssaiFile(e.target.files?.[0] || null)} className="text-sm" />
-            <input type="file" onChange={(e) => setIdFile(e.target.files?.[0] || null)} className="text-sm" />
+            <div className="space-y-1">
+              <label htmlFor="fssai-upload" className="block text-sm font-medium text-stone-700">
+                FSSAI Licence Certificate
+              </label>
+              <p className="text-xs text-stone-500">Upload PDF or clear photo of your FSSAI registration.</p>
+              <input id="fssai-upload" type="file" onChange={(e) => setFssaiFile(e.target.files?.[0] || null)} className="text-sm block w-full" />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="id-upload" className="block text-sm font-medium text-stone-700">
+                Government ID Proof
+              </label>
+              <p className="text-xs text-stone-500">Aadhaar, PAN, or Passport for identity verification.</p>
+              <input id="id-upload" type="file" onChange={(e) => setIdFile(e.target.files?.[0] || null)} className="text-sm block w-full" />
+            </div>
             <button type="submit" disabled={savingKitchen} className="w-full rounded-xl bg-brand-600 text-white font-semibold py-2.5 min-h-[44px]">
               {savingKitchen ? "Submitting..." : "Submit for Verification"}
             </button>
@@ -344,13 +396,23 @@ export default function ChefPortalPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-stone-900">{chef.kitchen_name}</h1>
-        <p className="text-sm text-stone-500">{chef.area} • Rating {stats.rating_avg} ★ ({stats.rating_count})</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-stone-900">{chef.kitchen_name}</h1>
+          <p className="text-sm text-stone-500">{chef.area} • Rating {stats.rating_avg} ★ ({stats.rating_count})</p>
+        </div>
+        <button
+          onClick={handleToggleKitchenOpen}
+          className={`px-4 py-2 rounded-xl text-sm font-semibold min-h-[44px] ${
+            chef.is_open !== false ? "bg-emerald-600 text-white" : "bg-stone-200 text-stone-700"
+          }`}
+        >
+          {chef.is_open !== false ? "Kitchen Open" : "Kitchen Closed"}
+        </button>
       </div>
 
       {/* Dashboard Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         <div className="bg-white rounded-2xl border p-4">
           <p className="text-xs text-stone-500">Today&apos;s Orders</p>
           <p className="text-2xl font-bold mt-1">{stats.today_orders_count}</p>
@@ -358,6 +420,10 @@ export default function ChefPortalPage() {
         <div className="bg-white rounded-2xl border p-4">
           <p className="text-xs text-stone-500">Today&apos;s Earnings</p>
           <p className="text-2xl font-bold mt-1">₹{stats.earnings_today}</p>
+        </div>
+        <div className="bg-white rounded-2xl border p-4">
+          <p className="text-xs text-stone-500">This Week</p>
+          <p className="text-2xl font-bold mt-1">₹{stats.earnings_week}</p>
         </div>
         <div className="bg-white rounded-2xl border p-4">
           <p className="text-xs text-stone-500">Orders Waiting</p>
@@ -498,6 +564,34 @@ export default function ChefPortalPage() {
               Add Dish
             </button>
           </form>
+
+          <div className="space-y-3">
+            <h2 className="font-bold text-lg">Your Dishes ({dishes.length})</h2>
+            {dishes.map((d) => (
+              <div key={d.id} className="bg-white rounded-2xl border p-4 flex items-center justify-between gap-4">
+                <div>
+                  <p className="font-bold text-sm">{d.name} — ₹{d.price}</p>
+                  <p className="text-xs text-stone-500">{d.category} • Stock: {d.stock_count ?? 0}</p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => handleToggleDishAvailability(d)}
+                    className={`px-3 py-2 rounded-xl text-xs font-semibold min-h-[44px] ${
+                      d.is_available ? "bg-emerald-50 text-emerald-700" : "bg-stone-100 text-stone-600"
+                    }`}
+                  >
+                    {d.is_available ? "Available" : "Hidden"}
+                  </button>
+                  <button
+                    onClick={() => handleDeleteDish(d.id)}
+                    className="px-3 py-2 rounded-xl bg-red-50 text-red-700 text-xs font-semibold min-h-[44px]"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -546,6 +640,33 @@ export default function ChefPortalPage() {
               </div>
             ))
           )}
+        </div>
+      )}
+
+      {rejectOrderId && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 space-y-4">
+            <h3 className="text-lg font-bold">Reject Order</h3>
+            <textarea
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              rows={3}
+              placeholder="Enter reason for rejecting this order..."
+              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+            />
+            <div className="flex gap-3">
+              <button onClick={() => setRejectOrderId(null)} className="flex-1 rounded-xl border py-2 text-sm min-h-[44px]">
+                Cancel
+              </button>
+              <button
+                onClick={() => handleOrderAction(rejectOrderId, "rejected", rejectReason)}
+                disabled={!rejectReason.trim()}
+                className="flex-1 rounded-xl bg-red-600 text-white py-2 text-sm font-semibold disabled:opacity-50 min-h-[44px]"
+              >
+                Confirm Reject
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

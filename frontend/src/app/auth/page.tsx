@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Eye, EyeOff } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useToast } from "@/components/ToastProvider";
 import { OtpInput } from "@/components/OtpInput";
@@ -30,6 +31,7 @@ export default function AuthPage() {
 
   // Login OTP state
   const [loginOtpSent, setLoginOtpSent] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [otpError, setOtpError] = useState("");
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -37,7 +39,7 @@ export default function AuthPage() {
   const redirectByRole = async (userId: string) => {
     const params = new URLSearchParams(window.location.search);
     const nextUrl = params.get("next");
-    if (nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//")) {
+    if (nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//") && !nextUrl.includes("\\")) {
       router.push(nextUrl);
       return;
     }
@@ -303,14 +305,24 @@ export default function AuthPage() {
                 required
                 className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
               />
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password"
-                required
-                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Password"
+                  required
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 pr-11 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((s) => !s)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-stone-500 min-h-[44px] min-w-[44px] flex items-center justify-center"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
               <div className="flex justify-end">
                 <button
                   type="button"
