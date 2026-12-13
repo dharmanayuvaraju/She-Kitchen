@@ -8,6 +8,25 @@ export default function AuthCallbackPage() {
   const router = useRouter();
 
   useEffect(() => {
+    let active = true;
+
+    const routeUser = async (userId: string) => {
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("role, phone")
+        .eq("id", userId)
+        .single();
+
+      if (!active) return;
+      if (!profile?.phone || !profile?.role) {
+        router.replace("/auth/complete-profile");
+        return;
+      }
+      if (profile.role === "chef") router.replace("/chef");
+      else if (profile.role === "admin") router.replace("/admin");
+      else router.replace("/");
+    };
+
     const handleCallback = async () => {
       const params = new URLSearchParams(window.location.search);
       const errParam = params.get("error");
@@ -19,44 +38,35 @@ export default function AuthCallbackPage() {
         return;
       }
 
-      const code = params.get("code");
-      if (code) {
-        const { error } = await supabase.auth.exchangeCodeForSession(code);
-        if (error) {
-          console.error("[SheKitchen Auth Error] exchangeCodeForSession:", error);
-          router.replace(
-            `/auth/error?error=${encodeURIComponent(error.name || "exchange_error")}&error_description=${encodeURIComponent(error.message)}`
-          );
-          return;
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData.session?.user) {
+        await routeUser(sessionData.session.user.id);
+        return;
+      }
+
+      const { data: listener } = supabase.auth.onAuthStateChange(async (event, session) => {
+        if ((event === "SIGNED_IN" || event === "INITIAL_SESSION") && session?.user) {
+          listener.subscription.unsubscribe();
+          await routeUser(session.user.id);
         }
-      }
+      });
 
-      const { data: userData, error: userErr } = await supabase.auth.getUser();
-      const user = userData.user;
-      if (userErr || !user) {
-        router.replace(
-          `/auth/error?error=no_session&error_description=${encodeURIComponent(userErr?.message || "No user session found after callback.")}`
-        );
-        return;
-      }
-
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("role, phone")
-        .eq("id", user.id)
-        .single();
-
-      if (!profile?.phone || !profile?.role) {
-        router.replace("/auth/complete-profile");
-        return;
-      }
-
-      if (profile.role === "chef") router.replace("/chef");
-      else if (profile.role === "admin") router.replace("/admin");
-      else router.replace("/");
+      setTimeout(async () => {
+        if (!active) return;
+        const { data } = await supabase.auth.getSession();
+        if (!data.session) {
+          listener.subscription.unsubscribe();
+          router.replace(
+            `/auth/error?error=no_session&error_description=${encodeURIComponent("Could not complete Google sign-in. Please try again.")}`
+          );
+        }
+      }, 5000);
     };
 
     handleCallback();
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   return (
