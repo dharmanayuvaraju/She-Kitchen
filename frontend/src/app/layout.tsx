@@ -27,8 +27,18 @@ export default function RootLayout({
           <CartProvider>
             <Navbar />
             <main className="max-w-5xl mx-auto px-4 py-6 pb-20">{children}</main>
-            <footer className="border-t border-stone-200 bg-white py-6 text-center text-xs text-stone-500">
-              © {new Date().getFullYear()} SheKitchen • Fresh home-cooked meals
+            <footer className="border-t border-stone-200 bg-white py-8 px-4">
+              <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+                <p className="text-xs text-stone-500">
+                  © {new Date().getFullYear()} SheKitchen • Fresh home-cooked meals
+                </p>
+                <a
+                  href="/chef/login"
+                  className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-amber-50 border border-amber-200 text-brand-700 text-xs font-semibold hover:bg-amber-100 min-h-[44px]"
+                >
+                  Own a Home Kitchen? Open Chef Portal
+                </a>
+              </div>
             </footer>
           </CartProvider>
         </ToastProvider>

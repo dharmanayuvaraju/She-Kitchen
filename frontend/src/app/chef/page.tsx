@@ -81,9 +81,12 @@ export default function ChefPortalPage() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<"kanban" | "menu" | "inventory" | "reviews">("kanban");
 
-  // Reject modal
+  // Reject modal & Edit/Delete Dish modals
   const [rejectOrderId, setRejectOrderId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [editingDish, setEditingDish] = useState<Dish | null>(null);
+  const [editPhoto, setEditPhoto] = useState<File | null>(null);
+  const [deletingDish, setDeletingDish] = useState<Dish | null>(null);
   const [kitchenName, setKitchenName] = useState("");
   const [bio, setBio] = useState("");
   const [fssaiNumber, setFssaiNumber] = useState("");
@@ -114,7 +117,7 @@ export default function ChefPortalPage() {
   const loadChefData = useCallback(async () => {
     const { data: sessionData } = await supabase.auth.getSession();
     if (!sessionData.session) {
-      router.replace("/auth?next=/chef");
+      router.replace("/chef/login");
       return;
     }
     try {
@@ -257,10 +260,49 @@ export default function ChefPortalPage() {
   const handleDeleteDish = async (dishId: string) => {
     try {
       await apiFetch(`/api/chef/dishes/${dishId}`, { method: "DELETE" });
-      showToast("Dish deleted.", "info");
+      setDeletingDish(null);
+      showToast("Dish archived.", "info");
       loadChefData();
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not delete dish.", "error");
+    }
+  };
+
+  const handleSaveEditDish = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDish || !chef) return;
+    try {
+      let photo_url = editingDish.photo_url;
+      if (editPhoto) {
+        if (editPhoto.size > 5 * 1024 * 1024) {
+          showToast("Image must be under 5 MB.", "error");
+          return;
+        }
+        const path = `${chef.id}/${Date.now()}_${editPhoto.name}`;
+        const { error: upErr } = await supabase.storage.from("dish-photos").upload(path, editPhoto);
+        if (upErr) throw upErr;
+        photo_url = supabase.storage.from("dish-photos").getPublicUrl(path).data.publicUrl;
+      }
+      const catName = categories.find((c) => c.id === editingDish.category_id)?.name || editingDish.category;
+      await apiFetch(`/api/chef/dishes/${editingDish.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: editingDish.name.trim(),
+          description: editingDish.description.trim(),
+          category: catName,
+          category_id: editingDish.category_id || null,
+          is_veg: editingDish.is_veg,
+          price: Number(editingDish.price),
+          quantity_available: Number(editingDish.stock_count),
+          photo_url,
+        }),
+      });
+      setEditingDish(null);
+      setEditPhoto(null);
+      showToast("Dish updated!", "success");
+      loadChefData();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Could not update dish.", "error");
     }
   };
 
@@ -573,7 +615,16 @@ export default function ChefPortalPage() {
                   <p className="font-bold text-sm">{d.name} — ₹{d.price}</p>
                   <p className="text-xs text-stone-500">{d.category} • Stock: {d.stock_count ?? 0}</p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => {
+                      setEditingDish(d);
+                      setEditPhoto(null);
+                    }}
+                    className="px-3 py-2 rounded-xl border border-stone-300 text-xs font-semibold min-h-[44px]"
+                  >
+                    Edit
+                  </button>
                   <button
                     onClick={() => handleToggleDishAvailability(d)}
                     className={`px-3 py-2 rounded-xl text-xs font-semibold min-h-[44px] ${
@@ -583,7 +634,7 @@ export default function ChefPortalPage() {
                     {d.is_available ? "Available" : "Hidden"}
                   </button>
                   <button
-                    onClick={() => handleDeleteDish(d.id)}
+                    onClick={() => setDeletingDish(d)}
                     className="px-3 py-2 rounded-xl bg-red-50 text-red-700 text-xs font-semibold min-h-[44px]"
                   >
                     Delete
@@ -612,13 +663,33 @@ export default function ChefPortalPage() {
                     {(d.stock_count ?? 0) <= 5 ? "Low stock" : "In stock"}
                   </p>
                 </div>
-                <input
-                  type="number"
-                  min={0}
-                  value={restockMap[d.id] ?? 0}
-                  onChange={(e) => setRestockMap((prev) => ({ ...prev, [d.id]: Number(e.target.value) }))}
-                  className="w-24 rounded-xl border px-3 py-2 text-sm text-center"
-                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRestockMap((prev) => ({ ...prev, [d.id]: Math.max(0, (prev[d.id] ?? 0) - 1) }))
+                    }
+                    className="w-10 h-11 rounded-xl border border-stone-300 font-bold"
+                  >
+                    -
+                  </button>
+                  <input
+                    type="number"
+                    min={0}
+                    value={restockMap[d.id] ?? 0}
+                    onChange={(e) => setRestockMap((prev) => ({ ...prev, [d.id]: Number(e.target.value) }))}
+                    className="w-20 rounded-xl border px-3 py-2 text-sm text-center"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRestockMap((prev) => ({ ...prev, [d.id]: (prev[d.id] ?? 0) + 1 }))
+                    }
+                    className="w-10 h-11 rounded-xl border border-stone-300 font-bold"
+                  >
+                    +
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -640,6 +711,74 @@ export default function ChefPortalPage() {
               </div>
             ))
           )}
+        </div>
+      )}
+
+      {editingDish && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <form onSubmit={handleSaveEditDish} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 max-h-[85vh] overflow-y-auto">
+            <h3 className="text-lg font-bold">Edit Dish</h3>
+            <input
+              type="text"
+              value={editingDish.name}
+              onChange={(e) => setEditingDish({ ...editingDish, name: e.target.value })}
+              required
+              className="w-full rounded-xl border px-3 py-2 text-sm"
+            />
+            <textarea
+              value={editingDish.description}
+              onChange={(e) => setEditingDish({ ...editingDish, description: e.target.value })}
+              rows={2}
+              className="w-full rounded-xl border px-3 py-2 text-sm"
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <input
+                type="number"
+                value={editingDish.price}
+                onChange={(e) => setEditingDish({ ...editingDish, price: Number(e.target.value) })}
+                required
+                className="rounded-xl border px-3 py-2 text-sm"
+              />
+              <input
+                type="number"
+                value={editingDish.stock_count}
+                onChange={(e) => setEditingDish({ ...editingDish, stock_count: Number(e.target.value) })}
+                required
+                className="rounded-xl border px-3 py-2 text-sm"
+              />
+            </div>
+            <input type="file" accept="image/*" onChange={(e) => setEditPhoto(e.target.files?.[0] || null)} className="text-sm" />
+            <div className="flex gap-3">
+              <button type="button" onClick={() => setEditingDish(null)} className="flex-1 rounded-xl border py-2 text-sm min-h-[44px]">
+                Cancel
+              </button>
+              <button type="submit" className="flex-1 rounded-xl bg-brand-600 text-white py-2 text-sm font-semibold min-h-[44px]">
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {deletingDish && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 space-y-4">
+            <h3 className="text-lg font-bold">Delete Dish?</h3>
+            <p className="text-sm text-stone-600">
+              Are you sure you want to remove <strong>{deletingDish.name}</strong> from your menu?
+            </p>
+            <div className="flex gap-3">
+              <button onClick={() => setDeletingDish(null)} className="flex-1 rounded-xl border py-2 text-sm min-h-[44px]">
+                Cancel
+              </button>
+              <button
+                onClick={() => handleDeleteDish(deletingDish.id)}
+                className="flex-1 rounded-xl bg-red-600 text-white py-2 text-sm font-semibold min-h-[44px]"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

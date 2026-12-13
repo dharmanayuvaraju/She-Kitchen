@@ -121,7 +121,12 @@ export default function OrderTrackingPage() {
           review: review.trim(),
         }),
       });
-      setRatings((prev) => [...prev, res.rating]);
+      const nextRatings = [...ratings, res.rating];
+      setRatings(nextRatings);
+      const nextUnrated = order.order_items.find(
+        (i) => !nextRatings.some((r) => r.dish_id === i.dish_id)
+      );
+      setSelectedDishId(nextUnrated ? nextUnrated.dish_id : "");
       setReview("");
       showToast("Thank you for your review!", "success");
     } catch (err: unknown) {

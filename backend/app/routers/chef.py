@@ -36,6 +36,7 @@ class DishUpdateIn(BaseModel):
     name: str | None = None
     description: str | None = None
     category: str | None = None
+    category_id: str | None = None
     is_veg: bool | None = None
     price: float | None = Field(default=None, gt=0)
     quantity_available: int | None = Field(default=None, ge=0)
@@ -194,6 +195,7 @@ def list_my_dishes(user: CurrentUser = Depends(require_roles("chef"))):
         sb.table("dishes")
         .select("*")
         .eq("chef_id", chef["id"])
+        .eq("is_archived", False)
         .order("created_at", desc=True)
         .execute()
         .data
@@ -279,7 +281,13 @@ def delete_dish(dish_id: str, user: CurrentUser = Depends(require_roles("chef"))
     if not chef:
         raise HTTPException(status_code=404, detail="Kitchen profile not found.")
     sb = get_supabase_admin()
-    res = sb.table("dishes").delete().eq("id", dish_id).eq("chef_id", chef["id"]).execute()
+    res = (
+        sb.table("dishes")
+        .update({"is_archived": True, "is_available": False})
+        .eq("id", dish_id)
+        .eq("chef_id", chef["id"])
+        .execute()
+    )
     if not res.data:
         raise HTTPException(status_code=404, detail="Dish not found.")
     return {"deleted": True}

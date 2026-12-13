@@ -54,16 +54,34 @@ def list_restaurants(
 ):
     sb = get_supabase_admin()
     chefs = sb.table("chefs").select(PUBLIC_CHEF_COLS).eq("status", "approved").execute().data or []
+    dishes = (
+        sb.table("dishes")
+        .select("chef_id, name, category")
+        .eq("is_available", True)
+        .eq("is_archived", False)
+        .execute()
+        .data
+        or []
+    )
+    dishes_by_chef: dict[str, list[dict]] = {}
+    for d in dishes:
+        dishes_by_chef.setdefault(d["chef_id"], []).append(d)
 
     q_search = search.strip().lower()
     q_cuisine = cuisine.strip().lower()
     filtered = []
     for c in chefs:
-        if q_search and q_search not in c["kitchen_name"].lower() and q_search not in (c.get("area") or "").lower():
-            continue
-        cuisines = [x.lower() for x in (c.get("cuisines") or [])]
-        if q_cuisine and q_cuisine not in cuisines:
-            continue
+        chef_dishes = dishes_by_chef.get(c["id"], [])
+        if q_search:
+            in_kitchen = q_search in c["kitchen_name"].lower() or q_search in (c.get("area") or "").lower()
+            in_dishes = any(q_search in (d.get("name") or "").lower() for d in chef_dishes)
+            if not (in_kitchen or in_dishes):
+                continue
+        if q_cuisine:
+            cuisines = [x.lower() for x in (c.get("cuisines") or [])]
+            dish_cats = [(d.get("category") or "").lower() for d in chef_dishes]
+            if q_cuisine not in cuisines and q_cuisine not in dish_cats:
+                continue
         filtered.append(c)
 
     target_pin = pincode
@@ -103,10 +121,38 @@ def get_restaurant_menu(
         .select("*")
         .eq("chef_id", chef_id)
         .eq("is_available", True)
+        .eq("is_archived", False)
         .execute()
         .data
         or []
     )
+
+    # Attach per-dish ratings and reviews
+    ratings_rows = (
+        sb.table("ratings")
+        .select("id, dish_id, stars, review, created_at, profiles!ratings_customer_id_fkey(full_name)")
+        .eq("chef_id", chef_id)
+        .eq("is_hidden", False)
+        .order("created_at", desc=True)
+        .execute()
+        .data
+        or []
+    )
+    reviews_by_dish: dict[str, list[dict]] = {}
+    for r in ratings_rows:
+        reviews_by_dish.setdefault(r["dish_id"], []).append({
+            "id": r["id"],
+            "stars": r["stars"],
+            "review": r.get("review") or "",
+            "created_at": r["created_at"],
+            "customer_name": (r.get("profiles") or {}).get("full_name") or "Customer",
+        })
+
+    for d in dishes:
+        d_revs = reviews_by_dish.get(d["id"], [])
+        d["reviews"] = d_revs
+        d["rating_count"] = len(d_revs)
+        d["rating_avg"] = round(sum(r["stars"] for r in d_revs) / len(d_revs), 1) if d_revs else 0
 
     cat_map = {c["id"]: {**c, "dishes": []} for c in categories}
     uncategorized = []
@@ -320,20 +366,20 @@ def place_order(body: PlaceOrderIn, user: CurrentUser = Depends(require_roles("c
         return {"order": rpc_res.data}
     except Exception as exc:
         raw = str(exc)
-        known_phrases = (
-            "not currently accepting orders",
-            "currently closed",
-            "sold out or unavailable",
-            "Only ",
-            "Minimum order amount",
-            "quantity must be between",
-            "Invalid payment method",
-            "not eligible to place orders",
-            "at least one item",
-        )
-        for phrase in known_phrases:
+        error_map = {
+            "not currently accepting orders": "This kitchen is not currently accepting orders.",
+            "currently closed": "This kitchen is currently closed.",
+            "sold out or unavailable": "One or more dishes in your cart are sold out or unavailable.",
+            "Only ": "One or more dishes do not have enough stock left.",
+            "Minimum order amount": "Your order does not meet this kitchen's minimum order amount.",
+            "quantity must be between": "Each dish quantity must be between 1 and 20.",
+            "Invalid payment method": "Please select a valid payment method.",
+            "not eligible to place orders": "Your account is not eligible to place orders.",
+            "at least one item": "Your cart must contain at least one item.",
+        }
+        for phrase, clean_msg in error_map.items():
             if phrase in raw:
-                raise HTTPException(status_code=400, detail=raw.split("\n")[0])
+                raise HTTPException(status_code=400, detail=clean_msg)
         raise HTTPException(status_code=500, detail="Could not place order. Please try again.")
 
 
@@ -394,6 +440,17 @@ def submit_rating(body: RatingIn, user: CurrentUser = Depends(require_roles("cus
     order = order_res.data[0]
     if order["status"] != "delivered":
         raise HTTPException(status_code=400, detail="You can only rate delivered orders.")
+
+    oi_check = (
+        sb.table("order_items")
+        .select("id")
+        .eq("order_id", body.order_id)
+        .eq("dish_id", body.dish_id)
+        .limit(1)
+        .execute()
+    )
+    if not oi_check.data:
+        raise HTTPException(status_code=400, detail="This dish is not part of the specified order.")
     existing = (
         sb.table("ratings")
         .select("id")

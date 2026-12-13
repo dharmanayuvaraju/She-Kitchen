@@ -21,11 +21,22 @@ export default function ResetPasswordPage() {
       setLinkExpired(true);
       return;
     }
+
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY" || session) {
+        setLinkExpired(false);
+      }
+    });
+
     supabase.auth.getSession().then(({ data }) => {
-      if (!data.session) {
+      if (!data.session && !window.location.hash.includes("type=recovery") && !params.get("code")) {
         setLinkExpired(true);
       }
     });
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
   }, []);
 
   if (linkExpired) {

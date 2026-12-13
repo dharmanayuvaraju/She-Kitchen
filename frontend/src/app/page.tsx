@@ -19,6 +19,8 @@ interface Restaurant {
   cover_url?: string;
   cuisines?: string[];
   is_open?: boolean;
+  delivery_fee?: number;
+  min_order?: number;
   prep_time_minutes?: number;
   price_for_two?: number;
 }
@@ -41,6 +43,7 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [pincode, setPincode] = useState("560038");
   const [pinInput, setPinInput] = useState("560038");
+  const [pinError, setPinError] = useState("");
   const [editingPin, setEditingPin] = useState(false);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -115,24 +118,31 @@ export default function HomePage() {
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!/^\d{6}$/.test(pinInput.trim())) {
-                    showToast("Please enter a valid 6-digit pincode.", "error");
+                    setPinError("Enter a valid 6-digit pincode.");
                     return;
                   }
+                  setPinError("");
                   setPincode(pinInput.trim());
                   setEditingPin(false);
                 }}
-                className="flex items-center gap-2"
+                className="flex flex-col gap-1"
               >
-                <input
-                  type="text"
-                  maxLength={6}
-                  value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ""))}
-                  className="w-28 rounded-lg border border-stone-300 px-2 py-1 text-sm"
-                />
-                <button type="submit" className="text-xs font-semibold text-brand-600 px-2 min-h-[44px]">
-                  Save
-                </button>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={pinInput}
+                    onChange={(e) => {
+                      setPinInput(e.target.value.replace(/\D/g, ""));
+                      setPinError("");
+                    }}
+                    className="w-28 rounded-lg border border-stone-300 px-2 py-1 text-sm"
+                  />
+                  <button type="submit" className="text-xs font-semibold text-brand-600 px-2 min-h-[44px]">
+                    Save
+                  </button>
+                </div>
+                {pinError && <p className="text-xs text-red-600">{pinError}</p>}
               </form>
             ) : (
               <>
@@ -220,9 +230,20 @@ export default function HomePage() {
             </button>
           </div>
         ) : restaurants.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center">
+          <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center space-y-3">
             <p className="font-semibold text-stone-800">No kitchens found.</p>
-            <p className="text-sm text-stone-500 mt-1">Try another pincode or clear your search.</p>
+            <p className="text-sm text-stone-500">Try another pincode or clear your search.</p>
+            {(search || selectedCuisine !== "All") && (
+              <button
+                onClick={() => {
+                  setSearch("");
+                  setSelectedCuisine("All");
+                }}
+                className="px-4 py-2 rounded-xl bg-brand-50 text-brand-700 text-xs font-semibold min-h-[44px]"
+              >
+                Clear filters
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -267,6 +288,10 @@ export default function HomePage() {
                         <Clock className="w-3.5 h-3.5" /> {eta} mins
                       </span>
                       <span>₹{r.price_for_two || 250} for two</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-stone-500">
+                      <span>Delivery: ₹{r.delivery_fee ?? 30}</span>
+                      {(r.min_order ?? 0) > 0 && <span>Min order: ₹{r.min_order}</span>}
                     </div>
                   </div>
                 </div>

@@ -10,6 +10,14 @@ import { useCart } from "@/components/CartProvider";
 import { useToast } from "@/components/ToastProvider";
 import { ListSkeleton } from "@/components/Skeleton";
 
+interface DishReview {
+  id: string;
+  stars: number;
+  review: string;
+  created_at: string;
+  customer_name: string;
+}
+
 interface Dish {
   id: string;
   chef_id: string;
@@ -20,6 +28,9 @@ interface Dish {
   stock_count: number;
   sold_out: boolean;
   photo_url: string;
+  rating_avg?: number;
+  rating_count?: number;
+  reviews?: DishReview[];
 }
 
 interface CategoryGroup {
@@ -52,6 +63,7 @@ export default function RestaurantPage() {
   const [categories, setCategories] = useState<CategoryGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [conflictDish, setConflictDish] = useState<Dish | null>(null);
+  const [reviewDish, setReviewDish] = useState<Dish | null>(null);
 
   useEffect(() => {
     apiFetch<{ restaurant: Restaurant; categories: CategoryGroup[] }>(`/api/customer/restaurants/${id}`)
@@ -174,6 +186,14 @@ export default function RestaurantPage() {
                       </div>
                       <p className="font-semibold text-sm text-stone-800">₹{d.price}</p>
                       {d.description && <p className="text-xs text-stone-500">{d.description}</p>}
+                      <button
+                        type="button"
+                        onClick={() => setReviewDish(d)}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 hover:underline min-h-[44px]"
+                      >
+                        <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+                        {d.rating_count ? `${d.rating_avg} (${d.rating_count} reviews)` : "No reviews yet"}
+                      </button>
                     </div>
 
                     <div className="flex flex-col items-end gap-2">
