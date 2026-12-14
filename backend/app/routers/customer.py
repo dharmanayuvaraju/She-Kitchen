@@ -41,7 +41,7 @@ class RatingIn(BaseModel):
 
 PUBLIC_CHEF_COLS = (
     "id, kitchen_name, bio, area, pincode, rating_avg, rating_count, "
-    "cover_url, cuisines, is_open, delivery_fee, min_order, prep_time_minutes, price_for_two, status"
+    "cover_url, avatar_url, cuisines, is_open, delivery_fee, min_order, prep_time_minutes, price_for_two, status"
 )
 
 
@@ -73,7 +73,11 @@ def list_restaurants(
     for c in chefs:
         chef_dishes = dishes_by_chef.get(c["id"], [])
         if q_search:
-            in_kitchen = q_search in c["kitchen_name"].lower() or q_search in (c.get("area") or "").lower()
+            in_kitchen = (
+                q_search in c["kitchen_name"].lower()
+                or q_search in (c.get("area") or "").lower()
+                or any(q_search in x.lower() for x in (c.get("cuisines") or []))
+            )
             in_dishes = any(q_search in (d.get("name") or "").lower() for d in chef_dishes)
             if not (in_kitchen or in_dishes):
                 continue
@@ -127,10 +131,10 @@ def get_restaurant_menu(
         or []
     )
 
-    # Attach per-dish ratings and reviews
+    # Attach per-dish ratings and reviews + recent kitchen reviews
     ratings_rows = (
         sb.table("ratings")
-        .select("id, dish_id, stars, review, created_at, profiles!ratings_customer_id_fkey(full_name)")
+        .select("id, dish_id, stars, review, created_at, dishes(name), profiles!ratings_customer_id_fkey(full_name)")
         .eq("chef_id", chef_id)
         .eq("is_hidden", False)
         .order("created_at", desc=True)
@@ -139,14 +143,19 @@ def get_restaurant_menu(
         or []
     )
     reviews_by_dish: dict[str, list[dict]] = {}
+    kitchen_reviews: list[dict] = []
     for r in ratings_rows:
-        reviews_by_dish.setdefault(r["dish_id"], []).append({
+        rev_item = {
             "id": r["id"],
             "stars": r["stars"],
             "review": r.get("review") or "",
             "created_at": r["created_at"],
+            "dish_name": (r.get("dishes") or {}).get("name") or "",
             "customer_name": (r.get("profiles") or {}).get("full_name") or "Customer",
-        })
+        }
+        reviews_by_dish.setdefault(r["dish_id"], []).append(rev_item)
+        if len(kitchen_reviews) < 10:
+            kitchen_reviews.append(rev_item)
 
     for d in dishes:
         d_revs = reviews_by_dish.get(d["id"], [])
@@ -167,7 +176,7 @@ def get_restaurant_menu(
     if uncategorized:
         grouped.append({"id": "other", "name": "Specials", "sort_order": 999, "dishes": uncategorized})
 
-    return {"restaurant": chef, "categories": grouped}
+    return {"restaurant": chef, "categories": grouped, "reviews": kitchen_reviews}
 
 
 @router.get("/addresses")

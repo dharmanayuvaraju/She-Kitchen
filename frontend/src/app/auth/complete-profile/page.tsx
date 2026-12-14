@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useToast } from "@/components/ToastProvider";
+import { BackButton } from "@/components/BackButton";
 
 export default function CompleteProfilePage() {
   const router = useRouter();
@@ -58,7 +59,9 @@ export default function CompleteProfilePage() {
   };
 
   return (
-    <div className="max-w-md mx-auto mt-6 bg-white rounded-2xl border border-stone-200 p-6 shadow-warm space-y-4">
+    <div className="max-w-md mx-auto mt-4 space-y-3">
+      <BackButton fallback="/auth" label="Back" />
+      <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-warm space-y-4">
       <h1 className="font-serif text-2xl font-bold text-cocoa">Complete your profile</h1>
       <p className="text-sm text-stone-600">
         Add your contact number and delivery area to continue.
@@ -120,6 +123,7 @@ export default function CompleteProfilePage() {
           {loading ? "Saving..." : "Continue"}
         </button>
       </form>
+      </div>
     </div>
   );
 }

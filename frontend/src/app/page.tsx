@@ -9,7 +9,7 @@ import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
 import { CardSkeleton } from "@/components/Skeleton";
-import { getFoodFallback, getKitchenCover, getDishImage } from "@/lib/foodImages";
+import { HERO_FOOD_IMAGES, getKitchenCover, getDishImage } from "@/lib/foodImages";
 
 interface Restaurant {
   id: string;
@@ -20,15 +20,16 @@ interface Restaurant {
   rating_avg: number;
   rating_count: number;
   cover_url?: string;
+  avatar_url?: string;
   cuisines?: string[];
   is_open?: boolean;
-  delivery_fee?: number;
-  min_order?: number;
-  prep_time_minutes?: number;
-  price_for_two?: number;
+  delivery_fee?: number | null;
+  min_order?: number | null;
+  prep_time_minutes?: number | null;
+  price_for_two?: number | null;
 }
 
-interface RecDish {
+interface DishCard {
   id: string;
   chef_id: string;
   name: string;
@@ -38,14 +39,15 @@ interface RecDish {
   chefs: { id: string; kitchen_name: string };
 }
 
-const CUISINE_CHIPS = ["All", "South Indian", "North Indian", "Biryani", "Thali", "Snacks", "Sweets"];
+const CUISINE_CHIPS = ["All", "South Indian", "Kerala", "North Indian", "Biryani", "Gujarati", "Snacks", "Sweets"];
 
 export default function HomePage() {
   const { showToast } = useToast();
   const reduced = useReducedMotion();
 
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
-  const [recs, setRecs] = useState<RecDish[]>([]);
+  const [matchingDishes, setMatchingDishes] = useState<DishCard[]>([]);
+  const [recs, setRecs] = useState<DishCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [pincode, setPincode] = useState("560038");
   const [pinInput, setPinInput] = useState("560038");
@@ -89,18 +91,18 @@ export default function HomePage() {
       if (selectedCuisine !== "All") params.set("cuisine", selectedCuisine);
 
       const { data: sessionData } = await supabase.auth.getSession();
-      if (sessionData.session) {
-        const [restRes, recRes] = await Promise.all([
-          apiFetch<{ restaurants: Restaurant[] }>(`/api/customer/restaurants?${params.toString()}`),
-          apiFetch<{ dishes: RecDish[] }>("/api/customer/recommendations"),
-        ]);
-        setRestaurants(restRes.restaurants);
-        setRecs(recRes.dishes);
-      } else {
-        const restRes = await apiFetch<{ restaurants: Restaurant[] }>(`/api/customer/restaurants?${params.toString()}`);
-        setRestaurants(restRes.restaurants);
-        setRecs([]);
-      }
+      const restPromise = apiFetch<{ restaurants: Restaurant[] }>(`/api/customer/restaurants?${params.toString()}`);
+      const dishSearchPromise = debouncedSearch.trim()
+        ? apiFetch<{ dishes: DishCard[] }>(`/api/customer/browse?q=${encodeURIComponent(debouncedSearch.trim())}`)
+        : Promise.resolve({ dishes: [] as DishCard[] });
+      const recPromise = sessionData.session
+        ? apiFetch<{ dishes: DishCard[] }>("/api/customer/recommendations")
+        : Promise.resolve({ dishes: [] as DishCard[] });
+
+      const [restRes, dishRes, recRes] = await Promise.all([restPromise, dishSearchPromise, recPromise]);
+      setRestaurants(restRes.restaurants);
+      setMatchingDishes(dishRes.dishes);
+      setRecs(recRes.dishes);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to load kitchens.";
       setFetchError(msg);
@@ -113,6 +115,9 @@ export default function HomePage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const usedCovers = new Set<string>();
+  const isFiltering = Boolean(debouncedSearch.trim()) || selectedCuisine !== "All";
 
   return (
     <div className="space-y-10">
@@ -181,7 +186,14 @@ export default function HomePage() {
                 )}
               </div>
 
-              <div id="search-box" className="relative">
+              <form
+                id="search-box"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setDebouncedSearch(search);
+                }}
+                className="relative"
+              >
                 <label htmlFor="home-search" className="sr-only">Search kitchens or dishes</label>
                 <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
@@ -192,15 +204,15 @@ export default function HomePage() {
                   placeholder="Search kitchens, areas, or dishes (e.g. biryani)..."
                   className="w-full rounded-xl border border-stone-300 bg-cream/60 pl-10 pr-4 py-2.5 text-sm min-h-[44px] focus:border-chilli focus:outline-none"
                 />
-              </div>
+              </form>
             </div>
           </div>
 
           <div className="md:col-span-5 grid grid-cols-2 gap-3">
             <div className="relative h-36 sm:h-44 rounded-2xl overflow-hidden shadow-sm">
               <Image
-                src={getFoodFallback("thali")}
-                alt="Traditional home-cooked thali"
+                src={HERO_FOOD_IMAGES[0]}
+                alt="Traditional home-cooked meal"
                 fill
                 className="object-cover"
                 sizes="(max-width: 768px) 50vw, 25vw"
@@ -208,8 +220,8 @@ export default function HomePage() {
             </div>
             <div className="relative h-36 sm:h-44 rounded-2xl overflow-hidden shadow-sm mt-4">
               <Image
-                src={getFoodFallback("biryani")}
-                alt="Aromatic home-style biryani"
+                src={HERO_FOOD_IMAGES[1]}
+                alt="Freshly prepared home dishes"
                 fill
                 className="object-cover"
                 sizes="(max-width: 768px) 50vw, 25vw"
@@ -244,8 +256,41 @@ export default function HomePage() {
         })}
       </div>
 
+      {/* Dishes matching search */}
+      {debouncedSearch.trim() && matchingDishes.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="font-serif text-xl font-bold text-cocoa">
+            Dishes matching &apos;{debouncedSearch.trim()}&apos;
+          </h2>
+          <div className="flex gap-4 overflow-x-auto pb-2">
+            {matchingDishes.map((d) => (
+              <Link
+                key={d.id}
+                href={`/restaurant/${d.chef_id}`}
+                className="min-w-[200px] bg-white rounded-2xl border border-stone-200 overflow-hidden hover:shadow-warm transition shrink-0"
+              >
+                <div className="relative h-28 w-full">
+                  <Image
+                    src={d.photo_url || getDishImage(d.id, d.name, d.category)}
+                    alt={d.name}
+                    fill
+                    className="object-cover"
+                    sizes="200px"
+                  />
+                </div>
+                <div className="p-3">
+                  <p className="font-semibold text-cocoa text-sm truncate">{d.name}</p>
+                  <p className="text-xs text-stone-500 truncate">{d.chefs.kitchen_name}</p>
+                  <p className="font-bold text-chilli text-sm mt-1">₹{d.price}</p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* What's cooking today (Recommended rail) */}
-      {recs.length > 0 && (
+      {!isFiltering && recs.length > 0 && (
         <section className="space-y-3">
           <h2 className="font-serif text-xl font-bold flex items-center gap-2 text-cocoa">
             <Sparkles className="w-5 h-5 text-turmeric" />
@@ -298,29 +343,30 @@ export default function HomePage() {
               Retry
             </button>
           </div>
-        ) : restaurants.length === 0 ? (
+        ) : restaurants.length === 0 && matchingDishes.length === 0 ? (
           <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-3">
             <svg viewBox="0 0 64 64" className="w-14 h-14 mx-auto text-stone-300" fill="none">
               <circle cx="32" cy="32" r="24" stroke="currentColor" strokeWidth="3" />
               <circle cx="32" cy="32" r="14" stroke="currentColor" strokeWidth="2" strokeDasharray="4 4" />
             </svg>
             <p className="font-serif text-lg font-bold text-cocoa">
-              {debouncedSearch
-                ? `No kitchens found for '${debouncedSearch}'`
+              {debouncedSearch.trim()
+                ? `No kitchens or dishes found for '${debouncedSearch.trim()}'`
                 : selectedCuisine === "All"
                 ? "We're not in your area yet"
-                : "No kitchens found"}
+                : `No kitchens found for ${selectedCuisine}`}
             </p>
             <p className="text-sm text-stone-500">Try another pincode or clear your search filters.</p>
-            {(search || selectedCuisine !== "All") && (
+            {isFiltering && (
               <button
                 onClick={() => {
                   setSearch("");
+                  setDebouncedSearch("");
                   setSelectedCuisine("All");
                 }}
                 className="px-4 py-2 rounded-xl bg-chilli/10 text-chilli text-xs font-semibold min-h-[44px]"
               >
-                Clear filters
+                Clear search
               </button>
             )}
           </div>
@@ -328,8 +374,8 @@ export default function HomePage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {restaurants.map((r, idx) => {
               const isOpen = r.is_open !== false;
-              const eta = (r.prep_time_minutes || 20) + 10;
-              const coverSrc = r.cover_url || getKitchenCover(r.id, r.cuisines);
+              const eta = r.prep_time_minutes != null ? r.prep_time_minutes + 10 : null;
+              const coverSrc = r.cover_url || getKitchenCover(r.id, r.cuisines, usedCovers);
               const cardContent = (
                 <motion.div
                   initial={reduced ? undefined : { opacity: 0, y: 12 }}
@@ -367,13 +413,15 @@ export default function HomePage() {
                         <Star className="w-3.5 h-3.5 fill-curry" />
                         {r.rating_avg || "New"} ({r.rating_count})
                       </span>
-                      <span className="flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5 text-stone-400" /> {eta} mins
-                      </span>
-                      <span>₹{r.price_for_two || 250} for two</span>
+                      {eta !== null && (
+                        <span className="flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5 text-stone-400" /> {eta} mins
+                        </span>
+                      )}
+                      {r.price_for_two != null && <span>₹{r.price_for_two} for two</span>}
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-stone-500 pt-1 border-t border-stone-100">
-                      <span>Delivery: ₹{r.delivery_fee ?? 30}</span>
+                      <span>Delivery: {r.delivery_fee === 0 ? "Free" : `₹${r.delivery_fee}`}</span>
                       {(r.min_order ?? 0) > 0 && <span>Min order: ₹{r.min_order}</span>}
                     </div>
                   </div>
@@ -392,8 +440,8 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* Meet our home chefs */}
-      {restaurants.length > 0 && (
+      {/* Meet our home chefs (hidden while searching/filtering) */}
+      {!isFiltering && restaurants.length > 0 && (
         <section className="space-y-4">
           <h2 className="font-serif text-xl font-bold text-cocoa">Meet our home chefs</h2>
           <div className="flex gap-4 overflow-x-auto pb-2">
@@ -403,15 +451,15 @@ export default function HomePage() {
                 href={`/restaurant/${r.id}`}
                 className="min-w-[160px] bg-white rounded-2xl border border-stone-200 p-4 flex flex-col items-center text-center gap-2 hover:shadow-warm shrink-0"
               >
-                <div className="relative w-14 h-14 rounded-full overflow-hidden border border-stone-200">
-                  <Image
-                    src={r.cover_url || getKitchenCover(r.id, r.cuisines)}
-                    alt={r.kitchen_name}
-                    fill
-                    className="object-cover"
-                    sizes="56px"
-                  />
-                </div>
+                {r.avatar_url ? (
+                  <div className="relative w-14 h-14 rounded-full overflow-hidden border border-stone-200">
+                    <Image src={r.avatar_url} alt={r.kitchen_name} fill className="object-cover" sizes="56px" />
+                  </div>
+                ) : (
+                  <div className="w-14 h-14 rounded-full bg-turmeric/20 border-2 border-turmeric/40 text-cocoa font-serif font-bold text-lg flex items-center justify-center bg-grain">
+                    {r.kitchen_name.slice(0, 2).toUpperCase()}
+                  </div>
+                )}
                 <p className="font-semibold text-xs text-cocoa line-clamp-1">{r.kitchen_name}</p>
                 <p className="text-[11px] text-stone-500">{r.area}</p>
               </Link>

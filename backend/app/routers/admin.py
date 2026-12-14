@@ -60,6 +60,12 @@ def decide_chef_verification(
     if body.status == "rejected" and not body.rejection_reason.strip():
         raise HTTPException(status_code=400, detail="Please provide a rejection reason.")
     sb = get_supabase_admin()
+    if body.status == "approved":
+        chef_row = sb.table("chefs").select("id, cover_url").eq("id", chef_id).limit(1).execute()
+        if not chef_row.data:
+            raise HTTPException(status_code=404, detail="Chef not found.")
+        if not (chef_row.data[0].get("cover_url") or "").strip():
+            raise HTTPException(status_code=400, detail="Chef must upload a kitchen cover photo before approval.")
     res = (
         sb.table("chefs")
         .update({

@@ -36,24 +36,24 @@ export function MobileBottomNav() {
     }
   };
 
-  const profileHref = signedIn ? "/orders" : "/auth";
+  const accountHref = signedIn ? "/account" : "/auth";
 
   const tabs = [
-    { href: "/", label: "Home", icon: Home },
-    { href: "/#search-box", label: "Search", icon: Search, onClick: handleSearchClick },
-    { href: "/cart", label: "Cart", icon: ShoppingBag, badge: totalCount },
-    { href: "/orders", label: "Orders", icon: Receipt },
-    { href: profileHref, label: signedIn ? "Account" : "Sign in", icon: User },
+    { href: "/", match: (p: string) => p === "/" || p.startsWith("/restaurant") || p.startsWith("/dishes"), label: "Home", icon: Home },
+    { href: "/#search-box", match: () => false, label: "Search", icon: Search, onClick: handleSearchClick },
+    { href: "/cart", match: (p: string) => p.startsWith("/cart") || p.startsWith("/checkout"), label: "Cart", icon: ShoppingBag, badge: totalCount },
+    { href: "/orders", match: (p: string) => p.startsWith("/orders"), label: "Orders", icon: Receipt },
+    { href: accountHref, match: (p: string) => p.startsWith("/account") || p.startsWith("/auth"), label: signedIn ? "Account" : "Sign in", icon: User },
   ];
 
   return (
     <nav
       aria-label="Mobile navigation"
-      className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur border-t border-stone-200 px-2 py-1 flex items-center justify-around"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur border-t border-stone-200 px-2 py-1 flex items-center justify-around"
     >
       {tabs.map((t) => {
         const Icon = t.icon;
-        const active = pathname === t.href;
+        const active = pathname ? t.match(pathname) : false;
         return (
           <Link
             key={t.label}

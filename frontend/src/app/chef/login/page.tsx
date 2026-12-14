@@ -7,7 +7,8 @@ import Image from "next/image";
 import { Eye, EyeOff, ChefHat } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useToast } from "@/components/ToastProvider";
-import { getFoodFallback } from "@/lib/foodImages";
+import { BackButton } from "@/components/BackButton";
+import { HERO_FOOD_IMAGES } from "@/lib/foodImages";
 
 export default function ChefLoginPage() {
   const router = useRouter();
@@ -106,11 +107,13 @@ export default function ChefLoginPage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto mt-4 bg-white rounded-3xl border border-stone-200 shadow-warm overflow-hidden grid grid-cols-1 md:grid-cols-2">
+    <div className="max-w-4xl mx-auto mt-2 space-y-3">
+      <BackButton fallback="/" label="Back to Browse" />
+      <div className="bg-white rounded-3xl border border-stone-200 shadow-warm overflow-hidden grid grid-cols-1 md:grid-cols-2">
       {/* Left warm kitchen panel */}
       <div className="relative min-h-[220px] md:min-h-[520px] bg-cocoa text-white p-8 flex flex-col justify-end">
         <Image
-          src={getFoodFallback("north indian")}
+          src={HERO_FOOD_IMAGES[0]}
           alt="Home chef cooking"
           fill
           className="object-cover opacity-55"
@@ -273,6 +276,7 @@ export default function ChefLoginPage() {
             Looking to order food? Go to Customer Sign In
           </Link>
         </div>
+      </div>
       </div>
     </div>
   );

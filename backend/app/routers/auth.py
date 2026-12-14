@@ -1,4 +1,3 @@
-from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from app.auth import CurrentUser, get_current_user
@@ -16,7 +15,7 @@ def init_role(body: InitRoleIn, user: CurrentUser = Depends(get_current_user)):
     sb = get_supabase_admin()
     res = (
         sb.table("profiles")
-        .select("id, role, role_set, created_at")
+        .select("id, role, role_set")
         .eq("id", user.id)
         .limit(1)
         .execute()
@@ -27,9 +26,11 @@ def init_role(body: InitRoleIn, user: CurrentUser = Depends(get_current_user)):
     if profile.get("role_set"):
         return {"role": profile["role"], "role_set": True}
 
-    created_at = datetime.fromisoformat(profile["created_at"].replace("Z", "+00:00"))
-    if datetime.now(timezone.utc) - created_at > timedelta(minutes=10):
-        raise HTTPException(status_code=403, detail="Initial role window has expired.")
+    has_orders = sb.table("orders").select("id").eq("customer_id", user.id).limit(1).execute().data
+    has_chef = sb.table("chefs").select("id").eq("profile_id", user.id).limit(1).execute().data
+    if has_orders or has_chef:
+        sb.table("profiles").update({"role_set": True}).eq("id", user.id).execute()
+        return {"role": profile["role"], "role_set": True}
 
     sb.table("profiles").update({"role": body.portal, "role_set": True}).eq("id", user.id).execute()
     return {"role": body.portal, "role_set": True}

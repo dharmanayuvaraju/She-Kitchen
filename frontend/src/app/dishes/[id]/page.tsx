@@ -4,12 +4,13 @@ import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { Star, MapPin, ArrowLeft } from "lucide-react";
+import { Star, MapPin } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useCart } from "@/components/CartProvider";
 import { useToast } from "@/components/ToastProvider";
 import { CardSkeleton } from "@/components/Skeleton";
+import { BackButton } from "@/components/BackButton";
 import { getDishImage } from "@/lib/foodImages";
 
 interface DishDetail {
@@ -100,9 +101,7 @@ export default function DishDetailPage() {
 
   return (
     <div className="space-y-8">
-      <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-stone-600 hover:text-stone-900 min-h-[44px]">
-        <ArrowLeft className="w-4 h-4" /> Back to dishes
-      </Link>
+      <BackButton fallback="/" label="Back" />
 
       <div className="bg-white rounded-2xl border border-stone-200 p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="relative w-full h-64 rounded-xl overflow-hidden">

@@ -14,11 +14,15 @@ class ChefSignupIn(BaseModel):
     fssai_number: str = Field(..., min_length=8, max_length=30)
     area: str = Field(..., min_length=2, max_length=80)
     pincode: str = Field(..., min_length=4, max_length=12)
-    cover_url: str = Field(..., min_length=10)
+    cover_url: str = ""
 
 
 class CoverUpdateIn(BaseModel):
     cover_url: str = Field(..., min_length=10)
+
+
+class AvatarUpdateIn(BaseModel):
+    avatar_url: str = Field(..., min_length=10)
 
 
 class VerificationDocIn(BaseModel):
@@ -86,10 +90,12 @@ def get_my_kitchen(user: CurrentUser = Depends(require_roles("chef"))):
     return {"chef": chef, "docs": docs}
 
 
-def _validate_storage_url(url: str) -> None:
-    expected_prefix = f"{settings.supabase_url}/storage/v1/object/public/dish-photos/"
+def _validate_storage_url(url: str, chef_id: str) -> None:
+    if not url:
+        return
+    expected_prefix = f"{settings.supabase_url}/storage/v1/object/public/dish-photos/{chef_id}/"
     if not url.startswith(expected_prefix):
-        raise HTTPException(status_code=400, detail="Invalid cover photo storage URL.")
+        raise HTTPException(status_code=400, detail="Photo must be stored inside your own kitchen folder.")
 
 
 @router.post("/register")
@@ -97,24 +103,27 @@ def register_or_resubmit_kitchen(
     body: ChefSignupIn,
     user: CurrentUser = Depends(require_roles("chef")),
 ):
-    _validate_storage_url(body.cover_url)
     sb = get_supabase_admin()
     existing = _get_chef_for_user(user.id)
     if existing:
         if existing["status"] == "approved":
             raise HTTPException(status_code=400, detail="Your kitchen is already approved.")
+        if body.cover_url:
+            _validate_storage_url(body.cover_url, existing["id"])
+        update_payload = {
+            "kitchen_name": body.kitchen_name,
+            "bio": body.bio,
+            "fssai_number": body.fssai_number,
+            "area": body.area,
+            "pincode": body.pincode,
+            "status": "pending",
+            "rejection_reason": "",
+        }
+        if body.cover_url:
+            update_payload["cover_url"] = body.cover_url
         updated = (
             sb.table("chefs")
-            .update({
-                "kitchen_name": body.kitchen_name,
-                "bio": body.bio,
-                "fssai_number": body.fssai_number,
-                "area": body.area,
-                "pincode": body.pincode,
-                "cover_url": body.cover_url,
-                "status": "pending",
-                "rejection_reason": "",
-            })
+            .update(update_payload)
             .eq("id", existing["id"])
             .execute()
         )
@@ -129,7 +138,7 @@ def register_or_resubmit_kitchen(
             "fssai_number": body.fssai_number,
             "area": body.area,
             "pincode": body.pincode,
-            "cover_url": body.cover_url,
+            "cover_url": "",
             "status": "pending",
         })
         .execute()
@@ -142,12 +151,27 @@ def update_kitchen_cover(
     body: CoverUpdateIn,
     user: CurrentUser = Depends(require_roles("chef")),
 ):
-    _validate_storage_url(body.cover_url)
     chef = _get_chef_for_user(user.id)
     if not chef:
         raise HTTPException(status_code=404, detail="Kitchen profile not found.")
+    _validate_storage_url(body.cover_url, chef["id"])
     sb = get_supabase_admin()
     res = sb.table("chefs").update({"cover_url": body.cover_url}).eq("id", chef["id"]).execute()
+    return {"chef": res.data[0]}
+
+
+@router.patch("/kitchen/avatar")
+def update_kitchen_avatar(
+    body: AvatarUpdateIn,
+    user: CurrentUser = Depends(require_roles("chef")),
+):
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        raise HTTPException(status_code=404, detail="Kitchen profile not found.")
+    _validate_storage_url(body.avatar_url, chef["id"])
+    sb = get_supabase_admin()
+    sb.table("profiles").update({"avatar_url": body.avatar_url}).eq("id", user.id).execute()
+    res = sb.table("chefs").update({"avatar_url": body.avatar_url}).eq("id", chef["id"]).execute()
     return {"chef": res.data[0]}
 
 

@@ -2,10 +2,13 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import Image from "next/image";
 import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
 import { ListSkeleton } from "@/components/Skeleton";
+import { BackButton } from "@/components/BackButton";
+import { getKitchenCover } from "@/lib/foodImages";
 
 interface ChefProfile {
   id: string;
@@ -18,6 +21,7 @@ interface ChefProfile {
   pincode: string;
   is_open?: boolean;
   cover_url?: string;
+  avatar_url?: string;
   rating_avg: number;
   rating_count: number;
 }
@@ -61,6 +65,18 @@ interface ChefReview {
   profiles?: { full_name: string };
 }
 
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const DOC_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+const MAX_BYTES = 5 * 1024 * 1024;
+
+function validateFile(file: File, allowedTypes: string[], label: string): string | null {
+  if (file.size > MAX_BYTES) return `${label} must be under 5 MB.`;
+  if (!allowedTypes.includes(file.type)) {
+    return `${label} must be ${allowedTypes.includes("application/pdf") ? "JPEG, PNG, WebP, or PDF" : "JPEG, PNG, or WebP"}.`;
+  }
+  return null;
+}
+
 function playNotificationBeep() {
   try {
     const ctx = new AudioContext();
@@ -79,15 +95,18 @@ export default function ChefPortalPage() {
   const router = useRouter();
   const { showToast } = useToast();
   const [chef, setChef] = useState<ChefProfile | null>(null);
+  const [nonChefRole, setNonChefRole] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<"kanban" | "menu" | "inventory" | "reviews">("kanban");
+  const [tab, setTab] = useState<"kanban" | "menu" | "inventory" | "reviews" | "cover">("kanban");
 
-  // Reject modal & Edit/Delete Dish modals
+  // Modals
   const [rejectOrderId, setRejectOrderId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [editingDish, setEditingDish] = useState<Dish | null>(null);
   const [editPhoto, setEditPhoto] = useState<File | null>(null);
   const [deletingDish, setDeletingDish] = useState<Dish | null>(null);
+
+  // Registration / Resubmission
   const [kitchenName, setKitchenName] = useState("");
   const [bio, setBio] = useState("");
   const [fssaiNumber, setFssaiNumber] = useState("");
@@ -97,6 +116,7 @@ export default function ChefPortalPage() {
   const [idFile, setIdFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState<string>("");
+  const [regError, setRegError] = useState<string>("");
   const [savingKitchen, setSavingKitchen] = useState(false);
 
   // Dashboard & data
@@ -124,6 +144,17 @@ export default function ChefPortalPage() {
       return;
     }
     try {
+      const { data: prof } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", sessionData.session.user.id)
+        .single();
+      if (prof?.role && prof.role !== "chef") {
+        setNonChefRole(prof.role);
+        setLoading(false);
+        return;
+      }
+
       const me = await apiFetch<{ chef: ChefProfile | null }>("/api/chef/me");
       setChef(me.chef);
       if (me.chef) {
@@ -187,37 +218,63 @@ export default function ChefPortalPage() {
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setRegError("");
     if (!coverFile && !chef?.cover_url) {
-      showToast("Please upload a kitchen cover photo.", "error");
+      setRegError("Please upload a kitchen cover photo.");
       return;
     }
     if (coverFile) {
-      if (coverFile.size > 5 * 1024 * 1024) {
-        showToast("Cover photo must be under 5 MB.", "error");
-        return;
-      }
-      if (!["image/jpeg", "image/png", "image/webp"].includes(coverFile.type)) {
-        showToast("Cover photo must be JPEG, PNG, or WebP.", "error");
+      const err = validateFile(coverFile, IMAGE_TYPES, "Cover photo");
+      if (err) {
+        setRegError(err);
         return;
       }
     }
+    if (fssaiFile) {
+      const err = validateFile(fssaiFile, DOC_TYPES, "FSSAI document");
+      if (err) {
+        setRegError(err);
+        return;
+      }
+    }
+    if (idFile) {
+      const err = validateFile(idFile, DOC_TYPES, "ID proof");
+      if (err) {
+        setRegError(err);
+        return;
+      }
+    }
+
     setSavingKitchen(true);
     try {
-      let cover_url = chef?.cover_url || "";
-      if (coverFile) {
-        const { data: uData } = await supabase.auth.getUser();
-        const uid = uData.user?.id || "kitchen";
-        const ext = coverFile.name.split(".").pop() || "jpg";
-        const path = `${uid}/cover_${Date.now()}.${ext}`;
-        const { error: upErr } = await supabase.storage.from("dish-photos").upload(path, coverFile);
-        if (upErr) throw upErr;
-        cover_url = supabase.storage.from("dish-photos").getPublicUrl(path).data.publicUrl;
-      }
+      // Step 1: Register or update kitchen row first to obtain chef.id
       const res = await apiFetch<{ chef: ChefProfile }>("/api/chef/register", {
         method: "POST",
-        body: JSON.stringify({ kitchen_name: kitchenName, bio, fssai_number: fssaiNumber, area, pincode, cover_url }),
+        body: JSON.stringify({
+          kitchen_name: kitchenName.trim(),
+          bio: bio.trim(),
+          fssai_number: fssaiNumber.trim(),
+          area: area.trim(),
+          pincode: pincode.trim(),
+          cover_url: chef?.cover_url || "",
+        }),
       });
       const chefId = res.chef.id;
+
+      // Step 2: Upload cover photo into dish-photos/${chef.id}/ and PATCH /api/chef/kitchen/cover
+      if (coverFile) {
+        const ext = coverFile.name.split(".").pop() || "jpg";
+        const path = `${chefId}/cover_${Date.now()}.${ext}`;
+        const { error: upErr } = await supabase.storage.from("dish-photos").upload(path, coverFile);
+        if (upErr) throw upErr;
+        const coverUrl = supabase.storage.from("dish-photos").getPublicUrl(path).data.publicUrl;
+        await apiFetch("/api/chef/kitchen/cover", {
+          method: "PATCH",
+          body: JSON.stringify({ cover_url: coverUrl }),
+        });
+      }
+
+      // Step 3: Upload verification docs
       if (fssaiFile) {
         const path = `${chefId}/fssai_${Date.now()}_${fssaiFile.name}`;
         const { error: upErr } = await supabase.storage.from("verification-docs").upload(path, fssaiFile);
@@ -230,12 +287,61 @@ export default function ChefPortalPage() {
         if (upErr) throw upErr;
         await apiFetch("/api/chef/docs", { method: "POST", body: JSON.stringify({ doc_type: "id_proof", storage_path: path }) });
       }
+
       showToast("Kitchen submitted for admin verification!", "success");
       loadChefData();
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Submission failed.", "error");
     } finally {
       setSavingKitchen(false);
+    }
+  };
+
+  const handleChangeCover = async (file: File) => {
+    if (!chef) return;
+    const err = validateFile(file, IMAGE_TYPES, "Cover photo");
+    if (err) {
+      showToast(err, "error");
+      return;
+    }
+    try {
+      const ext = file.name.split(".").pop() || "jpg";
+      const path = `${chef.id}/cover_${Date.now()}.${ext}`;
+      const { error: upErr } = await supabase.storage.from("dish-photos").upload(path, file);
+      if (upErr) throw upErr;
+      const cover_url = supabase.storage.from("dish-photos").getPublicUrl(path).data.publicUrl;
+      await apiFetch("/api/chef/kitchen/cover", {
+        method: "PATCH",
+        body: JSON.stringify({ cover_url }),
+      });
+      showToast("Kitchen cover updated!", "success");
+      loadChefData();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Could not update cover.", "error");
+    }
+  };
+
+  const handleChangeAvatar = async (file: File) => {
+    if (!chef) return;
+    const err = validateFile(file, IMAGE_TYPES, "Profile photo");
+    if (err) {
+      showToast(err, "error");
+      return;
+    }
+    try {
+      const ext = file.name.split(".").pop() || "jpg";
+      const path = `${chef.id}/avatar_${Date.now()}.${ext}`;
+      const { error: upErr } = await supabase.storage.from("dish-photos").upload(path, file);
+      if (upErr) throw upErr;
+      const avatar_url = supabase.storage.from("dish-photos").getPublicUrl(path).data.publicUrl;
+      await apiFetch("/api/chef/kitchen/avatar", {
+        method: "PATCH",
+        body: JSON.stringify({ avatar_url }),
+      });
+      showToast("Chef profile photo updated!", "success");
+      loadChefData();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Could not update profile photo.", "error");
     }
   };
 
@@ -301,8 +407,9 @@ export default function ChefPortalPage() {
     try {
       let photo_url = editingDish.photo_url;
       if (editPhoto) {
-        if (editPhoto.size > 5 * 1024 * 1024) {
-          showToast("Image must be under 5 MB.", "error");
+        const err = validateFile(editPhoto, IMAGE_TYPES, "Dish photo");
+        if (err) {
+          showToast(err, "error");
           return;
         }
         const path = `${chef.id}/${Date.now()}_${editPhoto.name}`;
@@ -355,6 +462,11 @@ export default function ChefPortalPage() {
     try {
       let photo_url = "";
       if (dishPhoto) {
+        const err = validateFile(dishPhoto, IMAGE_TYPES, "Dish photo");
+        if (err) {
+          showToast(err, "error");
+          return;
+        }
         const path = `${chef.id}/${Date.now()}_${dishPhoto.name}`;
         const { error: upErr } = await supabase.storage.from("dish-photos").upload(path, dishPhoto);
         if (upErr) throw upErr;
@@ -403,9 +515,41 @@ export default function ChefPortalPage() {
 
   if (loading) return <ListSkeleton rows={4} />;
 
+  if (nonChefRole) {
+    return (
+      <div className="max-w-md mx-auto mt-10 bg-white rounded-2xl border border-stone-200 p-6 text-center space-y-4">
+        <h1 className="font-serif text-xl font-bold text-cocoa">This is a customer account</h1>
+        <p className="text-sm text-stone-600">
+          Chef features need a chef account. Sign out and register at the Chef Portal, or return home.
+        </p>
+        <div className="flex gap-3 justify-center">
+          <button
+            type="button"
+            onClick={async () => {
+              await supabase.auth.signOut();
+              router.replace("/chef/login");
+            }}
+            className="px-4 py-2 rounded-xl bg-chilli text-white text-sm font-semibold min-h-[44px]"
+          >
+            Sign Out
+          </button>
+          <button
+            type="button"
+            onClick={() => router.replace("/")}
+            className="px-4 py-2 rounded-xl border border-stone-300 text-sm font-semibold min-h-[44px]"
+          >
+            Go to Home
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!chef || chef.status === "pending" || chef.status === "rejected") {
     return (
       <div className="max-w-xl mx-auto space-y-6">
+        <BackButton fallback="/" label="Back to Home" />
+
         {chef?.status === "pending" && (
           <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 space-y-2">
             <h1 className="text-xl font-bold text-amber-900">Verification in Progress</h1>
@@ -421,22 +565,70 @@ export default function ChefPortalPage() {
           </div>
         )}
         {(!chef || chef.status === "rejected") && (
-          <form onSubmit={handleRegisterSubmit} className="bg-white rounded-2xl border p-6 space-y-4">
-            <h2 className="text-lg font-bold">{chef ? "Resubmit Kitchen" : "Register Your Home Kitchen"}</h2>
-            <input type="text" value={kitchenName} onChange={(e) => setKitchenName(e.target.value)} placeholder="Kitchen Name" required className="w-full rounded-xl border px-3 py-2 text-sm" />
-            <textarea value={bio} onChange={(e) => setBio(e.target.value)} placeholder="Bio" rows={2} className="w-full rounded-xl border px-3 py-2 text-sm" />
-            <input type="text" value={fssaiNumber} onChange={(e) => setFssaiNumber(e.target.value)} placeholder="FSSAI Number" required className="w-full rounded-xl border px-3 py-2 text-sm" />
-            <div className="grid grid-cols-2 gap-3">
-              <input type="text" value={area} onChange={(e) => setArea(e.target.value)} placeholder="Area" required className="rounded-xl border px-3 py-2 text-sm" />
-              <input type="text" value={pincode} onChange={(e) => setPincode(e.target.value)} placeholder="Pincode" required className="rounded-xl border px-3 py-2 text-sm" />
+          <form onSubmit={handleRegisterSubmit} className="bg-white rounded-2xl border p-6 space-y-5 shadow-warm">
+            <div className="space-y-2">
+              <div className="flex justify-between text-xs font-semibold text-stone-500">
+                <span className="text-curry">1. Account ✓</span>
+                <span className="text-chilli">2. Kitchen &amp; Cover</span>
+                <span>3. Documents</span>
+              </div>
+              <div className="h-2 bg-stone-100 rounded-full overflow-hidden">
+                <div className="h-full w-2/3 bg-chilli rounded-full" />
+              </div>
             </div>
-            <div className="space-y-1">
+
+            <h2 className="font-serif text-xl font-bold text-cocoa">
+              {chef ? "Resubmit Kitchen" : "Register Your Home Kitchen"}
+            </h2>
+
+            <div>
+              <label htmlFor="reg-kitchen-name" className="block text-xs font-medium text-stone-700 mb-1">
+                Kitchen Name
+              </label>
+              <input id="reg-kitchen-name" type="text" value={kitchenName} onChange={(e) => setKitchenName(e.target.value)} placeholder="e.g. Ananya's Homely Tiffins" required className="w-full rounded-xl border px-3 py-2 text-sm" />
+            </div>
+
+            <div>
+              <label htmlFor="reg-bio" className="block text-xs font-medium text-stone-700 mb-1">
+                Kitchen Story / Bio
+              </label>
+              <textarea id="reg-bio" value={bio} onChange={(e) => setBio(e.target.value)} placeholder="Tell neighbours about your cooking style" rows={2} className="w-full rounded-xl border px-3 py-2 text-sm" />
+            </div>
+
+            <div>
+              <label htmlFor="reg-fssai-num" className="block text-xs font-medium text-stone-700 mb-1">
+                FSSAI Registration Number
+              </label>
+              <input id="reg-fssai-num" type="text" value={fssaiNumber} onChange={(e) => setFssaiNumber(e.target.value)} placeholder="14-digit FSSAI number" required className="w-full rounded-xl border px-3 py-2 text-sm" />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="reg-area" className="block text-xs font-medium text-stone-700 mb-1">Area</label>
+                <input id="reg-area" type="text" value={area} onChange={(e) => setArea(e.target.value)} required className="w-full rounded-xl border px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label htmlFor="reg-pincode" className="block text-xs font-medium text-stone-700 mb-1">Pincode</label>
+                <input id="reg-pincode" type="text" value={pincode} onChange={(e) => setPincode(e.target.value)} required className="w-full rounded-xl border px-3 py-2 text-sm" />
+              </div>
+            </div>
+
+            <div className="space-y-2">
               <label htmlFor="cover-upload" className="block text-sm font-medium text-stone-700">
                 Kitchen Cover Photo (Required)
               </label>
               <p className="text-xs text-stone-500">JPEG, PNG, or WebP under 5 MB.</p>
-              {coverPreview && (
-                <img src={coverPreview} alt="Cover preview" className="w-full h-40 object-cover rounded-xl border" />
+              {(coverPreview || chef?.cover_url) && (
+                <div className="relative w-full aspect-video rounded-xl overflow-hidden border">
+                  <Image
+                    src={coverPreview || chef?.cover_url || ""}
+                    alt="Kitchen cover preview"
+                    fill
+                    unoptimized
+                    className="object-cover"
+                    sizes="500px"
+                  />
+                </div>
               )}
               <input
                 id="cover-upload"
@@ -450,41 +642,26 @@ export default function ChefPortalPage() {
                 className="text-sm block w-full"
               />
             </div>
+
             <div className="space-y-1">
               <label htmlFor="fssai-upload" className="block text-sm font-medium text-stone-700">
-                FSSAI Licence Certificate
+                Step 3: FSSAI Licence Certificate
               </label>
-              <p className="text-xs text-stone-500">Upload PDF or clear photo of your FSSAI registration.</p>
-              <input id="fssai-upload" type="file" onChange={(e) => setFssaiFile(e.target.files?.[0] || null)} className="text-sm block w-full" />
+              <p className="text-xs text-stone-500">PDF, JPEG, PNG, or WebP under 5 MB.</p>
+              <input id="fssai-upload" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setFssaiFile(e.target.files?.[0] || null)} className="text-sm block w-full" />
             </div>
-            <div className="space-y-1">
-              <label htmlFor="cover-upload" className="block text-sm font-medium text-stone-700">
-                Kitchen Cover Photo (Required)
-              </label>
-              <p className="text-xs text-stone-500">JPEG, PNG, or WebP under 5 MB.</p>
-              {coverPreview && (
-                <img src={coverPreview} alt="Cover preview" className="w-full h-40 object-cover rounded-xl border" />
-              )}
-              <input
-                id="cover-upload"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={(e) => {
-                  const f = e.target.files?.[0] || null;
-                  setCoverFile(f);
-                  if (f) setCoverPreview(URL.createObjectURL(f));
-                }}
-                className="text-sm block w-full"
-              />
-            </div>
+
             <div className="space-y-1">
               <label htmlFor="id-upload" className="block text-sm font-medium text-stone-700">
                 Government ID Proof
               </label>
-              <p className="text-xs text-stone-500">Aadhaar, PAN, or Passport for identity verification.</p>
-              <input id="id-upload" type="file" onChange={(e) => setIdFile(e.target.files?.[0] || null)} className="text-sm block w-full" />
+              <p className="text-xs text-stone-500">Aadhaar, PAN, or Passport (PDF or image under 5 MB).</p>
+              <input id="id-upload" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setIdFile(e.target.files?.[0] || null)} className="text-sm block w-full" />
             </div>
-            <button type="submit" disabled={savingKitchen} className="w-full rounded-xl bg-brand-600 text-white font-semibold py-2.5 min-h-[44px]">
+
+            {regError && <p className="text-xs text-chilli font-medium">{regError}</p>}
+
+            <button type="submit" disabled={savingKitchen} className="w-full rounded-xl bg-chilli text-white font-semibold py-2.5 min-h-[44px]">
               {savingKitchen ? "Submitting..." : "Submit for Verification"}
             </button>
           </form>
@@ -505,15 +682,29 @@ export default function ChefPortalPage() {
 
   return (
     <div className="space-y-6">
+      {!chef.cover_url && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+          <p className="text-sm font-medium text-amber-900">
+            Add a cover photo so customers can see your kitchen
+          </p>
+          <button
+            onClick={() => setTab("cover")}
+            className="px-3 py-2 rounded-xl bg-chilli text-white text-xs font-semibold min-h-[44px]"
+          >
+            Add Cover
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-stone-900">{chef.kitchen_name}</h1>
+          <h1 className="font-serif text-2xl font-bold text-cocoa">{chef.kitchen_name}</h1>
           <p className="text-sm text-stone-500">{chef.area} • Rating {stats.rating_avg} ★ ({stats.rating_count})</p>
         </div>
         <button
           onClick={handleToggleKitchenOpen}
           className={`px-4 py-2 rounded-xl text-sm font-semibold min-h-[44px] ${
-            chef.is_open !== false ? "bg-emerald-600 text-white" : "bg-stone-200 text-stone-700"
+            chef.is_open !== false ? "bg-curry text-white" : "bg-stone-200 text-stone-700"
           }`}
         >
           {chef.is_open !== false ? "Kitchen Open" : "Kitchen Closed"}
@@ -536,7 +727,7 @@ export default function ChefPortalPage() {
         </div>
         <div className="bg-white rounded-2xl border p-4">
           <p className="text-xs text-stone-500">Orders Waiting</p>
-          <p className="text-2xl font-bold mt-1 text-brand-600">{waitingCount}</p>
+          <p className="text-2xl font-bold mt-1 text-chilli">{waitingCount}</p>
         </div>
         <div className="bg-white rounded-2xl border p-4">
           <p className="text-xs text-stone-500">Average Rating</p>
@@ -545,20 +736,21 @@ export default function ChefPortalPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-stone-200 pb-2">
+      <div className="flex gap-2 overflow-x-auto border-b border-stone-200 pb-2">
         {(
           [
             ["kanban", "Live Orders"],
             ["menu", "Menu"],
             ["inventory", `Inventory (${lowStockDishes.length} low)`],
             ["reviews", "Reviews"],
+            ["cover", "Kitchen Cover"],
           ] as const
         ).map(([id, label]) => (
           <button
             key={id}
             onClick={() => setTab(id)}
-            className={`px-4 py-2 rounded-xl text-sm font-semibold min-h-[44px] ${
-              tab === id ? "bg-brand-600 text-white" : "bg-white border border-stone-200 text-stone-700"
+            className={`px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap min-h-[44px] ${
+              tab === id ? "bg-chilli text-white" : "bg-white border border-stone-200 text-stone-700"
             }`}
           >
             {label}
@@ -607,26 +799,26 @@ export default function ChefPortalPage() {
                       <div className="flex flex-wrap gap-1.5 pt-1">
                         {o.status === "placed" && (
                           <>
-                            <button onClick={() => handleOrderAction(o.id, "preparing")} className="flex-1 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold min-h-[44px]">
+                            <button onClick={() => handleOrderAction(o.id, "preparing")} className="flex-1 py-2 rounded-lg bg-curry text-white text-xs font-semibold min-h-[44px]">
                               Accept
                             </button>
-                            <button onClick={() => handleOrderAction(o.id, "rejected")} className="flex-1 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold min-h-[44px]">
+                            <button onClick={() => handleOrderAction(o.id, "rejected")} className="flex-1 py-2 rounded-lg bg-chilli text-white text-xs font-semibold min-h-[44px]">
                               Reject
                             </button>
                           </>
                         )}
                         {o.status === "accepted" && (
-                          <button onClick={() => handleOrderAction(o.id, "preparing")} className="w-full py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold min-h-[44px]">
+                          <button onClick={() => handleOrderAction(o.id, "preparing")} className="w-full py-2 rounded-lg bg-chilli text-white text-xs font-semibold min-h-[44px]">
                             Mark Preparing
                           </button>
                         )}
                         {o.status === "preparing" && (
-                          <button onClick={() => handleOrderAction(o.id, "out_for_delivery")} className="w-full py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold min-h-[44px]">
+                          <button onClick={() => handleOrderAction(o.id, "out_for_delivery")} className="w-full py-2 rounded-lg bg-chilli text-white text-xs font-semibold min-h-[44px]">
                             Out for delivery
                           </button>
                         )}
                         {(o.status === "ready" || o.status === "out_for_delivery") && (
-                          <button onClick={() => handleOrderAction(o.id, "delivered")} className="w-full py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold min-h-[44px]">
+                          <button onClick={() => handleOrderAction(o.id, "delivered")} className="w-full py-2 rounded-lg bg-curry text-white text-xs font-semibold min-h-[44px]">
                             Mark Delivered
                           </button>
                         )}
@@ -643,8 +835,9 @@ export default function ChefPortalPage() {
       {tab === "menu" && (
         <div className="space-y-6">
           <form onSubmit={handleCreateCategory} className="bg-white rounded-2xl border p-4 flex gap-3">
-            <input type="text" value={newCatName} onChange={(e) => setNewCatName(e.target.value)} placeholder="New category (e.g. Thalis)" className="flex-1 rounded-xl border px-3 py-2 text-sm" />
-            <button type="submit" className="px-4 py-2 rounded-xl bg-stone-900 text-white text-sm font-semibold min-h-[44px]">
+            <label htmlFor="new-cat-name" className="sr-only">New category name</label>
+            <input id="new-cat-name" type="text" value={newCatName} onChange={(e) => setNewCatName(e.target.value)} placeholder="New category (e.g. Thalis)" className="flex-1 rounded-xl border px-3 py-2 text-sm" />
+            <button type="submit" className="px-4 py-2 rounded-xl bg-cocoa text-white text-sm font-semibold min-h-[44px]">
               Add Category
             </button>
           </form>
@@ -652,24 +845,42 @@ export default function ChefPortalPage() {
           <form onSubmit={handleAddDish} className="bg-white rounded-2xl border p-5 space-y-4">
             <h2 className="font-bold text-lg">Add Dish</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input type="text" placeholder="Dish name" value={dishName} onChange={(e) => setDishName(e.target.value)} required className="rounded-xl border px-3 py-2 text-sm" />
-              <select value={dishCategoryId} onChange={(e) => setDishCategoryId(e.target.value)} className="rounded-xl border px-3 py-2 text-sm">
-                <option value="">Select category</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-              <input type="number" placeholder="Price (₹)" value={dishPrice} onChange={(e) => setDishPrice(e.target.value)} required className="rounded-xl border px-3 py-2 text-sm" />
-              <input type="number" placeholder="Stock count" value={dishStock} onChange={(e) => setDishStock(e.target.value)} required className="rounded-xl border px-3 py-2 text-sm" />
+              <div>
+                <label htmlFor="add-dish-name" className="sr-only">Dish name</label>
+                <input id="add-dish-name" type="text" placeholder="Dish name" value={dishName} onChange={(e) => setDishName(e.target.value)} required className="w-full rounded-xl border px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label htmlFor="add-dish-cat" className="sr-only">Category</label>
+                <select id="add-dish-cat" value={dishCategoryId} onChange={(e) => setDishCategoryId(e.target.value)} className="w-full rounded-xl border px-3 py-2 text-sm">
+                  <option value="">Select category</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="add-dish-price" className="sr-only">Price</label>
+                <input id="add-dish-price" type="number" placeholder="Price (₹)" value={dishPrice} onChange={(e) => setDishPrice(e.target.value)} required className="w-full rounded-xl border px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label htmlFor="add-dish-stock" className="sr-only">Stock count</label>
+                <input id="add-dish-stock" type="number" placeholder="Stock count" value={dishStock} onChange={(e) => setDishStock(e.target.value)} required className="w-full rounded-xl border px-3 py-2 text-sm" />
+              </div>
             </div>
-            <textarea placeholder="Description" value={dishDesc} onChange={(e) => setDishDesc(e.target.value)} rows={2} className="w-full rounded-xl border px-3 py-2 text-sm" />
+            <div>
+              <label htmlFor="add-dish-desc" className="sr-only">Description</label>
+              <textarea id="add-dish-desc" placeholder="Description" value={dishDesc} onChange={(e) => setDishDesc(e.target.value)} rows={2} className="w-full rounded-xl border px-3 py-2 text-sm" />
+            </div>
             <div className="flex flex-wrap items-center gap-4">
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={dishIsVeg} onChange={(e) => setDishIsVeg(e.target.checked)} /> Pure Veg
               </label>
-              <input type="file" accept="image/*" onChange={(e) => setDishPhoto(e.target.files?.[0] || null)} className="text-sm" />
+              <div>
+                <label htmlFor="add-dish-photo" className="sr-only">Dish photo</label>
+                <input id="add-dish-photo" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setDishPhoto(e.target.files?.[0] || null)} className="text-sm" />
+              </div>
             </div>
-            <button type="submit" className="px-5 py-2.5 rounded-xl bg-brand-600 text-white font-semibold text-sm min-h-[44px]">
+            <button type="submit" className="px-5 py-2.5 rounded-xl bg-chilli text-white font-semibold text-sm min-h-[44px]">
               Add Dish
             </button>
           </form>
@@ -695,14 +906,14 @@ export default function ChefPortalPage() {
                   <button
                     onClick={() => handleToggleDishAvailability(d)}
                     className={`px-3 py-2 rounded-xl text-xs font-semibold min-h-[44px] ${
-                      d.is_available ? "bg-emerald-50 text-emerald-700" : "bg-stone-100 text-stone-600"
+                      d.is_available ? "bg-emerald-50 text-curry" : "bg-stone-100 text-stone-600"
                     }`}
                   >
                     {d.is_available ? "Available" : "Hidden"}
                   </button>
                   <button
                     onClick={() => setDeletingDish(d)}
-                    className="px-3 py-2 rounded-xl bg-red-50 text-red-700 text-xs font-semibold min-h-[44px]"
+                    className="px-3 py-2 rounded-xl bg-red-50 text-chilli text-xs font-semibold min-h-[44px]"
                   >
                     Delete
                   </button>
@@ -717,7 +928,7 @@ export default function ChefPortalPage() {
         <div className="bg-white rounded-2xl border p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-lg">Bulk Restock</h2>
-            <button onClick={handleBulkRestock} className="px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold min-h-[44px]">
+            <button onClick={handleBulkRestock} className="px-4 py-2 rounded-xl bg-chilli text-white text-sm font-semibold min-h-[44px]">
               Save All Stock
             </button>
           </div>
@@ -733,6 +944,7 @@ export default function ChefPortalPage() {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    aria-label={`Decrease stock for ${d.name}`}
                     onClick={() =>
                       setRestockMap((prev) => ({ ...prev, [d.id]: Math.max(0, (prev[d.id] ?? 0) - 1) }))
                     }
@@ -740,7 +952,9 @@ export default function ChefPortalPage() {
                   >
                     -
                   </button>
+                  <label htmlFor={`stock-${d.id}`} className="sr-only">Stock count for {d.name}</label>
                   <input
+                    id={`stock-${d.id}`}
                     type="number"
                     min={0}
                     value={restockMap[d.id] ?? 0}
@@ -749,6 +963,7 @@ export default function ChefPortalPage() {
                   />
                   <button
                     type="button"
+                    aria-label={`Increase stock for ${d.name}`}
                     onClick={() =>
                       setRestockMap((prev) => ({ ...prev, [d.id]: (prev[d.id] ?? 0) + 1 }))
                     }
@@ -772,7 +987,7 @@ export default function ChefPortalPage() {
               <div key={r.id} className="bg-white rounded-2xl border p-4">
                 <div className="flex justify-between text-sm">
                   <span className="font-semibold">{r.dishes?.name} • {r.profiles?.full_name}</span>
-                  <span className="text-amber-600 font-bold">★ {r.stars}/5</span>
+                  <span className="text-turmeric font-bold">★ {r.stars}/5</span>
                 </div>
                 {r.review && <p className="text-sm text-stone-600 mt-1">{r.review}</p>}
               </div>
@@ -781,45 +996,151 @@ export default function ChefPortalPage() {
         </div>
       )}
 
+      {tab === "cover" && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="bg-white rounded-2xl border p-5 space-y-4">
+            <h2 className="font-bold text-lg">Kitchen Cover Photo</h2>
+            <div className="relative w-full aspect-video rounded-xl overflow-hidden border">
+              <Image
+                src={chef.cover_url || getKitchenCover(chef.id)}
+                alt={chef.kitchen_name}
+                fill
+                className="object-cover"
+                sizes="450px"
+              />
+            </div>
+            <label htmlFor="change-cover" className="block text-xs font-medium text-stone-600">
+              Change Cover (JPEG, PNG, WebP under 5 MB)
+            </label>
+            <input
+              id="change-cover"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleChangeCover(f);
+              }}
+              className="text-sm block w-full"
+            />
+          </div>
+
+          <div className="bg-white rounded-2xl border p-5 space-y-4">
+            <h2 className="font-bold text-lg">Chef Profile Photo</h2>
+            <div className="flex items-center gap-4">
+              {chef.avatar_url ? (
+                <div className="relative w-20 h-20 rounded-full overflow-hidden border">
+                  <Image src={chef.avatar_url} alt="Chef avatar" fill className="object-cover" sizes="80px" />
+                </div>
+              ) : (
+                <div className="w-20 h-20 rounded-full bg-turmeric/20 flex items-center justify-center font-serif font-bold text-xl text-cocoa">
+                  {chef.kitchen_name.slice(0, 2).toUpperCase()}
+                </div>
+              )}
+              <div className="flex-1 space-y-1">
+                <label htmlFor="change-avatar" className="block text-xs font-medium text-stone-600">
+                  Upload Chef Photo (JPEG, PNG, WebP under 5 MB)
+                </label>
+                <input
+                  id="change-avatar"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleChangeAvatar(f);
+                  }}
+                  className="text-sm block w-full"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {editingDish && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
           <form onSubmit={handleSaveEditDish} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 max-h-[85vh] overflow-y-auto">
-            <h3 className="text-lg font-bold">Edit Dish</h3>
-            <input
-              type="text"
-              value={editingDish.name}
-              onChange={(e) => setEditingDish({ ...editingDish, name: e.target.value })}
-              required
-              className="w-full rounded-xl border px-3 py-2 text-sm"
-            />
-            <textarea
-              value={editingDish.description}
-              onChange={(e) => setEditingDish({ ...editingDish, description: e.target.value })}
-              rows={2}
-              className="w-full rounded-xl border px-3 py-2 text-sm"
-            />
-            <div className="grid grid-cols-2 gap-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold">Edit Dish</h3>
+              <button type="button" onClick={() => setEditingDish(null)} className="text-xs font-semibold text-stone-500 min-h-[44px] px-2">
+                Close
+              </button>
+            </div>
+            <div>
+              <label htmlFor="edit-dish-name" className="block text-xs font-medium text-stone-700 mb-1">Dish Name</label>
               <input
-                type="number"
-                value={editingDish.price}
-                onChange={(e) => setEditingDish({ ...editingDish, price: Number(e.target.value) })}
+                id="edit-dish-name"
+                type="text"
+                value={editingDish.name}
+                onChange={(e) => setEditingDish({ ...editingDish, name: e.target.value })}
                 required
-                className="rounded-xl border px-3 py-2 text-sm"
-              />
-              <input
-                type="number"
-                value={editingDish.stock_count}
-                onChange={(e) => setEditingDish({ ...editingDish, stock_count: Number(e.target.value) })}
-                required
-                className="rounded-xl border px-3 py-2 text-sm"
+                className="w-full rounded-xl border px-3 py-2 text-sm"
               />
             </div>
-            <input type="file" accept="image/*" onChange={(e) => setEditPhoto(e.target.files?.[0] || null)} className="text-sm" />
+            <div>
+              <label htmlFor="edit-dish-desc" className="block text-xs font-medium text-stone-700 mb-1">Description</label>
+              <textarea
+                id="edit-dish-desc"
+                value={editingDish.description}
+                onChange={(e) => setEditingDish({ ...editingDish, description: e.target.value })}
+                rows={2}
+                className="w-full rounded-xl border px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="edit-dish-cat" className="block text-xs font-medium text-stone-700 mb-1">Category</label>
+              <select
+                id="edit-dish-cat"
+                value={editingDish.category_id || ""}
+                onChange={(e) => setEditingDish({ ...editingDish, category_id: e.target.value })}
+                className="w-full rounded-xl border px-3 py-2 text-sm"
+              >
+                <option value="">Select category</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="edit-dish-price" className="block text-xs font-medium text-stone-700 mb-1">Price (₹)</label>
+                <input
+                  id="edit-dish-price"
+                  type="number"
+                  value={editingDish.price}
+                  onChange={(e) => setEditingDish({ ...editingDish, price: Number(e.target.value) })}
+                  required
+                  className="w-full rounded-xl border px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="edit-dish-stock" className="block text-xs font-medium text-stone-700 mb-1">Stock</label>
+                <input
+                  id="edit-dish-stock"
+                  type="number"
+                  value={editingDish.stock_count}
+                  onChange={(e) => setEditingDish({ ...editingDish, stock_count: Number(e.target.value) })}
+                  required
+                  className="w-full rounded-xl border px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={editingDish.is_veg}
+                onChange={(e) => setEditingDish({ ...editingDish, is_veg: e.target.checked })}
+              />
+              Pure Veg
+            </label>
+            <div>
+              <label htmlFor="edit-dish-photo" className="block text-xs font-medium text-stone-700 mb-1">Replace Dish Photo</label>
+              <input id="edit-dish-photo" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setEditPhoto(e.target.files?.[0] || null)} className="text-sm" />
+            </div>
             <div className="flex gap-3">
               <button type="button" onClick={() => setEditingDish(null)} className="flex-1 rounded-xl border py-2 text-sm min-h-[44px]">
                 Cancel
               </button>
-              <button type="submit" className="flex-1 rounded-xl bg-brand-600 text-white py-2 text-sm font-semibold min-h-[44px]">
+              <button type="submit" className="flex-1 rounded-xl bg-chilli text-white py-2 text-sm font-semibold min-h-[44px]">
                 Save Changes
               </button>
             </div>
@@ -840,7 +1161,7 @@ export default function ChefPortalPage() {
               </button>
               <button
                 onClick={() => handleDeleteDish(deletingDish.id)}
-                className="flex-1 rounded-xl bg-red-600 text-white py-2 text-sm font-semibold min-h-[44px]"
+                className="flex-1 rounded-xl bg-chilli text-white py-2 text-sm font-semibold min-h-[44px]"
               >
                 Delete
               </button>
@@ -853,7 +1174,9 @@ export default function ChefPortalPage() {
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 space-y-4">
             <h3 className="text-lg font-bold">Reject Order</h3>
+            <label htmlFor="reject-order-reason" className="sr-only">Rejection reason</label>
             <textarea
+              id="reject-order-reason"
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
               rows={3}
@@ -867,7 +1190,7 @@ export default function ChefPortalPage() {
               <button
                 onClick={() => handleOrderAction(rejectOrderId, "rejected", rejectReason)}
                 disabled={!rejectReason.trim()}
-                className="flex-1 rounded-xl bg-red-600 text-white py-2 text-sm font-semibold disabled:opacity-50 min-h-[44px]"
+                className="flex-1 rounded-xl bg-chilli text-white py-2 text-sm font-semibold disabled:opacity-50 min-h-[44px]"
               >
                 Confirm Reject
               </button>

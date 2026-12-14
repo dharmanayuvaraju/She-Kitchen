@@ -4,9 +4,10 @@ import React from "react";
 import Link from "next/link";
 import { Trash2 } from "lucide-react";
 import { useCart } from "@/components/CartProvider";
+import { BackButton } from "@/components/BackButton";
 
 export default function CartPage() {
-  const { items, kitchenName, deliveryFee, updateQty, clearCart, totalAmount } = useCart();
+  const { items, chefId, kitchenName, deliveryFee, updateQty, clearCart, totalAmount } = useCart();
 
   if (items.length === 0) {
     return (
@@ -28,6 +29,7 @@ export default function CartPage() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
+      <BackButton fallback={chefId ? `/restaurant/${chefId}` : "/"} label="Continue shopping" />
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-stone-900">Your Cart</h1>

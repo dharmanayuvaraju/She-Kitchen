@@ -3,11 +3,12 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { CheckCircle2, Clock, Star, ArrowLeft, Phone, MapPin } from "lucide-react";
+import { CheckCircle2, Clock, Star, Phone, MapPin } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
 import { ListSkeleton } from "@/components/Skeleton";
+import { BackButton } from "@/components/BackButton";
 
 const STEPS = [
   { key: "placed", label: "Placed" },
@@ -154,9 +155,7 @@ export default function OrderTrackingPage() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
-      <Link href="/orders" className="inline-flex items-center gap-1.5 text-sm text-stone-600 hover:text-stone-900 min-h-[44px]">
-        <ArrowLeft className="w-4 h-4" /> Back to orders
-      </Link>
+      <BackButton fallback="/orders" label="My Orders" />
 
       <div className="bg-white rounded-2xl border border-stone-200 p-6 space-y-5">
         <div className="flex items-center justify-between gap-2">

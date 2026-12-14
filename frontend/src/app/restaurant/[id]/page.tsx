@@ -4,12 +4,13 @@ import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { Star, MapPin, Clock, ShoppingBag, ArrowLeft } from "lucide-react";
+import { Star, MapPin, Clock, ShoppingBag } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useCart } from "@/components/CartProvider";
 import { useToast } from "@/components/ToastProvider";
 import { ListSkeleton } from "@/components/Skeleton";
+import { BackButton } from "@/components/BackButton";
 import { getKitchenCover, getDishImage } from "@/lib/foodImages";
 
 interface DishReview {
@@ -17,6 +18,7 @@ interface DishReview {
   stars: number;
   review: string;
   created_at: string;
+  dish_name?: string;
   customer_name: string;
 }
 
@@ -63,15 +65,17 @@ export default function RestaurantPage() {
 
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
   const [categories, setCategories] = useState<CategoryGroup[]>([]);
+  const [kitchenReviews, setKitchenReviews] = useState<DishReview[]>([]);
   const [loading, setLoading] = useState(true);
   const [conflictDish, setConflictDish] = useState<Dish | null>(null);
   const [reviewDish, setReviewDish] = useState<Dish | null>(null);
 
   useEffect(() => {
-    apiFetch<{ restaurant: Restaurant; categories: CategoryGroup[] }>(`/api/customer/restaurants/${id}`)
+    apiFetch<{ restaurant: Restaurant; categories: CategoryGroup[]; reviews?: DishReview[] }>(`/api/customer/restaurants/${id}`)
       .then((res) => {
         setRestaurant(res.restaurant);
         setCategories(res.categories);
+        setKitchenReviews(res.reviews || []);
       })
       .catch((err) => showToast(err.message, "error"))
       .finally(() => setLoading(false));
@@ -115,12 +119,8 @@ export default function RestaurantPage() {
 
   return (
     <div className="space-y-6 pb-24">
-      <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-stone-600 hover:text-stone-900 min-h-[44px]">
-        <ArrowLeft className="w-4 h-4" /> All restaurants
-      </Link>
-
-      {/* Banner */}
-      <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden">
+      {/* Banner with white circle BackButton */}
+      <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-warm">
         <div className="relative w-full h-48">
           <Image
             src={restaurant.cover_url || getKitchenCover(restaurant.id)}
@@ -129,6 +129,13 @@ export default function RestaurantPage() {
             className="object-cover"
             sizes="(max-width: 768px) 100vw, 800px"
           />
+          <div className="absolute top-3 left-3 z-10">
+            <BackButton
+              fallback="/"
+              label=""
+              className="bg-white/95 shadow-sm rounded-full w-11 h-11 justify-center px-0"
+            />
+          </div>
         </div>
         <div className="p-5 space-y-2">
           <h1 className="font-serif text-2xl font-bold text-cocoa">{restaurant.kitchen_name}</h1>
@@ -193,6 +200,7 @@ export default function RestaurantPage() {
                       <button
                         type="button"
                         onClick={() => setReviewDish(d)}
+                        aria-label={`Read reviews for ${d.name}`}
                         className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 hover:underline min-h-[44px]"
                       >
                         <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
@@ -247,6 +255,31 @@ export default function RestaurantPage() {
         ))}
       </div>
 
+      {/* Kitchen Ratings & Reviews */}
+      <section className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-serif text-lg font-bold text-cocoa">Ratings &amp; reviews</h2>
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-curry/10 text-curry text-xs font-bold">
+            <Star className="w-3.5 h-3.5 fill-curry" /> {restaurant.rating_avg || "New"} ({restaurant.rating_count})
+          </span>
+        </div>
+        {kitchenReviews.length === 0 ? (
+          <p className="text-sm text-stone-500">No reviews yet for this kitchen.</p>
+        ) : (
+          <div className="space-y-3">
+            {kitchenReviews.map((r) => (
+              <div key={r.id} className="p-3 rounded-xl bg-cream border border-stone-200 space-y-1">
+                <div className="flex justify-between text-xs font-semibold">
+                  <span>{r.customer_name} {r.dish_name ? `• ${r.dish_name}` : ""}</span>
+                  <span className="text-turmeric">★ {r.stars}/5</span>
+                </div>
+                {r.review && <p className="text-sm text-stone-700">{r.review}</p>}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {/* Sticky Bottom Bar */}
       {totalCount > 0 && (
         <div className="fixed bottom-20 md:bottom-4 left-4 right-4 z-40 max-w-3xl mx-auto">
@@ -300,13 +333,37 @@ export default function RestaurantPage() {
       {/* Dish Reviews Modal */}
       {reviewDish && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white rounded-t-3xl sm:rounded-2xl max-w-md w-full p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+          <div className="bg-white rounded-t-3xl sm:rounded-2xl max-w-md w-full p-6 space-y-4 max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <h3 className="font-serif text-lg font-bold text-cocoa">{reviewDish.name} — Reviews</h3>
+              <div>
+                <h3 className="font-serif text-lg font-bold text-cocoa">{reviewDish.name}</h3>
+                <p className="text-xs text-stone-600">
+                  ★ {reviewDish.rating_avg || "0.0"} ({reviewDish.rating_count || 0} reviews)
+                </p>
+              </div>
               <button onClick={() => setReviewDish(null)} className="text-sm font-semibold text-stone-500 min-h-[44px] px-2">
                 Close
               </button>
             </div>
+
+            {reviewDish.reviews && reviewDish.reviews.length > 0 && (
+              <div className="space-y-1.5 bg-cream rounded-xl p-3 border border-stone-200">
+                {[5, 4, 3, 2, 1].map((star) => {
+                  const cnt = reviewDish.reviews!.filter((r) => r.stars === star).length;
+                  const pct = Math.round((cnt / reviewDish.reviews!.length) * 100);
+                  return (
+                    <div key={star} className="flex items-center gap-2 text-xs">
+                      <span className="w-6 font-semibold">{star}★</span>
+                      <div className="flex-1 h-2 bg-stone-200 rounded-full overflow-hidden">
+                        <div className="h-full bg-turmeric" style={{ width: `${pct}%` }} />
+                      </div>
+                      <span className="w-6 text-right text-stone-500">{cnt}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
             {!reviewDish.reviews || reviewDish.reviews.length === 0 ? (
               <p className="text-sm text-stone-500">No reviews yet for this dish.</p>
             ) : (
@@ -323,6 +380,13 @@ export default function RestaurantPage() {
                 ))}
               </div>
             )}
+
+            <Link
+              href="/orders"
+              className="w-full rounded-xl bg-chilli text-white text-sm font-semibold py-2.5 flex items-center justify-center min-h-[44px]"
+            >
+              Ordered this? Write a review
+            </Link>
           </div>
         </div>
       )}

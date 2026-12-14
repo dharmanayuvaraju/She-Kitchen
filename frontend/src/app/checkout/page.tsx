@@ -7,6 +7,7 @@ import { MapPin, Plus } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCart } from "@/components/CartProvider";
 import { useToast } from "@/components/ToastProvider";
+import { BackButton } from "@/components/BackButton";
 import { apiFetch } from "@/lib/api";
 
 interface Address {
@@ -126,7 +127,13 @@ export default function CheckoutPage() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
-      <h1 className="text-2xl font-bold text-stone-900">Checkout</h1>
+      <div className="flex items-center justify-between">
+        <BackButton fallback="/cart" label="Back to cart" />
+        <h1 className="font-serif text-2xl font-bold text-cocoa">Checkout</h1>
+        <Link href="/cart" className="text-xs font-semibold text-chilli hover:underline min-h-[44px] flex items-center">
+          Edit items
+        </Link>
+      </div>
 
       {/* Saved Addresses */}
       <section className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4">
@@ -172,39 +179,55 @@ export default function CheckoutPage() {
         {showNewForm && (
           <form onSubmit={handleSaveAddress} className="space-y-3 pt-3 border-t border-stone-100">
             <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="addr-label" className="sr-only">Address label</label>
+                <input
+                  id="addr-label"
+                  type="text"
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  placeholder="Label (Home/Work)"
+                  required
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="addr-pincode" className="sr-only">Pincode</label>
+                <input
+                  id="addr-pincode"
+                  type="text"
+                  value={pincode}
+                  onChange={(e) => setPincode(e.target.value)}
+                  placeholder="Pincode"
+                  required
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="addr-line1" className="sr-only">House/Flat no, Street</label>
               <input
+                id="addr-line1"
                 type="text"
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                placeholder="Label (Home/Work)"
+                value={line1}
+                onChange={(e) => setLine1(e.target.value)}
+                placeholder="House/Flat no, Street"
                 required
-                className="rounded-xl border border-stone-300 px-3 py-2 text-sm"
-              />
-              <input
-                type="text"
-                value={pincode}
-                onChange={(e) => setPincode(e.target.value)}
-                placeholder="Pincode"
-                required
-                className="rounded-xl border border-stone-300 px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
               />
             </div>
-            <input
-              type="text"
-              value={line1}
-              onChange={(e) => setLine1(e.target.value)}
-              placeholder="House/Flat no, Street"
-              required
-              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
-            />
-            <input
-              type="text"
-              value={area}
-              onChange={(e) => setArea(e.target.value)}
-              placeholder="Area"
-              required
-              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
-            />
+            <div>
+              <label htmlFor="addr-area" className="sr-only">Area</label>
+              <input
+                id="addr-area"
+                type="text"
+                value={area}
+                onChange={(e) => setArea(e.target.value)}
+                placeholder="Area"
+                required
+                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+              />
+            </div>
             <label className="flex items-center gap-2 text-xs text-stone-600">
               <input type="checkbox" checked={isDefault} onChange={(e) => setIsDefault(e.target.checked)} />
               Set as default address
@@ -251,6 +274,12 @@ export default function CheckoutPage() {
 
       {/* Bill & Place Order */}
       <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-semibold text-stone-700">Order Summary ({items.length} items)</span>
+          <Link href="/cart" className="text-xs font-semibold text-chilli hover:underline">
+            Edit items
+          </Link>
+        </div>
         <div className="flex justify-between font-bold text-lg">
           <span>Grand Total</span>
           <span>₹{grandTotal.toFixed(2)}</span>

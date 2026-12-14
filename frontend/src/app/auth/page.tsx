@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useToast } from "@/components/ToastProvider";
+import { BackButton } from "@/components/BackButton";
 
 type AuthMode = "signin" | "signup";
 
@@ -151,7 +152,9 @@ export default function AuthPage() {
   };
 
   return (
-    <div className="max-w-md mx-auto mt-6 bg-white rounded-2xl border border-stone-200 p-6 shadow-sm space-y-5">
+    <div className="max-w-md mx-auto mt-4 space-y-3">
+      <BackButton fallback="/" label="Back to Browse" />
+      <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-warm space-y-5">
       <div className="grid grid-cols-2 gap-2 p-1 bg-stone-100 rounded-xl">
         <button
           type="button"
@@ -191,16 +194,22 @@ export default function AuthPage() {
 
       {mode === "signin" && (
         <form onSubmit={handlePasswordLogin} className="space-y-4">
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Email address"
-                required
-                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
-              />
-              <div className="relative">
+              <div>
+                <label htmlFor="signin-email" className="sr-only">Email address</label>
                 <input
+                  id="signin-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Email address"
+                  required
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="relative">
+                <label htmlFor="signin-password" className="sr-only">Password</label>
+                <input
+                  id="signin-password"
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -240,7 +249,9 @@ export default function AuthPage() {
         <form onSubmit={handleSignup} className="space-y-3">
 
           <div>
+            <label htmlFor="signup-name" className="sr-only">Full Name</label>
             <input
+              id="signup-name"
               type="text"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
@@ -251,7 +262,9 @@ export default function AuthPage() {
           </div>
 
           <div>
+            <label htmlFor="signup-email" className="sr-only">Email address</label>
             <input
+              id="signup-email"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -262,7 +275,9 @@ export default function AuthPage() {
           </div>
 
           <div>
+            <label htmlFor="signup-password" className="sr-only">Password</label>
             <input
+              id="signup-password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -273,7 +288,9 @@ export default function AuthPage() {
           </div>
 
           <div>
+            <label htmlFor="signup-phone" className="sr-only">Mobile number</label>
             <input
+              id="signup-phone"
               type="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
@@ -285,7 +302,9 @@ export default function AuthPage() {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
+              <label htmlFor="signup-area" className="sr-only">Area</label>
               <input
+                id="signup-area"
                 type="text"
                 value={area}
                 onChange={(e) => setArea(e.target.value)}
@@ -295,7 +314,9 @@ export default function AuthPage() {
               {errors.area && <p className="text-xs text-red-600 mt-1">{errors.area}</p>}
             </div>
             <div>
+              <label htmlFor="signup-pincode" className="sr-only">Pincode</label>
               <input
+                id="signup-pincode"
                 type="text"
                 value={pincode}
                 onChange={(e) => setPincode(e.target.value)}
@@ -315,6 +336,7 @@ export default function AuthPage() {
           </button>
         </form>
       )}
+      </div>
     </div>
   );
 }

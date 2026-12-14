@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useToast } from "@/components/ToastProvider";
+import { BackButton } from "@/components/BackButton";
 
 export default function ResetPasswordPage() {
   const router = useRouter();
@@ -81,7 +82,9 @@ export default function ResetPasswordPage() {
   };
 
   return (
-    <div className="max-w-md mx-auto mt-10 bg-white rounded-2xl border border-stone-200 p-6 shadow-sm space-y-4">
+    <div className="max-w-md mx-auto mt-6 space-y-3">
+      <BackButton fallback="/auth" label="Back to Sign In" />
+      <div className="bg-white rounded-2xl border border-stone-200 p-6 shadow-warm space-y-4">
       <h1 className="text-xl font-bold text-stone-900">Set a new password</h1>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
@@ -119,6 +122,7 @@ export default function ResetPasswordPage() {
           {loading ? "Updating..." : "Update Password"}
         </button>
       </form>
+      </div>
     </div>
   );
 }
