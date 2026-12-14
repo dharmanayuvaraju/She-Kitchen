@@ -85,7 +85,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setHydrated(true);
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     if (!hydrated) return;

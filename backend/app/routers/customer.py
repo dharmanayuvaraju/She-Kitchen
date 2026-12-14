@@ -221,17 +221,18 @@ def delete_address(address_id: str, user: CurrentUser = Depends(require_roles("c
 
 @router.get("/browse")
 def browse_dishes(
+    q: str = Query(default=""),
     area: str = Query(default=""),
     pincode: str = Query(default=""),
     category: str = Query(default=""),
     is_veg: bool | None = Query(default=None),
-    user: CurrentUser = Depends(require_roles("customer", "chef", "admin")),
 ):
     sb = get_supabase_admin()
     query = (
         sb.table("dishes")
         .select("*, chefs!inner(id, kitchen_name, area, pincode, rating_avg, rating_count, status)")
         .eq("is_available", True)
+        .eq("is_archived", False)
         .eq("sold_out", False)
         .eq("chefs.status", "approved")
     )
@@ -241,8 +242,16 @@ def browse_dishes(
         query = query.eq("is_veg", is_veg)
 
     dishes = query.execute().data or []
-    target_pincode = pincode or user.pincode
-    target_area = (area or user.area).lower()
+    q_lower = q.strip().lower()
+    if q_lower:
+        dishes = [
+            d for d in dishes
+            if q_lower in (d.get("name") or "").lower()
+            or q_lower in ((d.get("chefs") or {}).get("kitchen_name") or "").lower()
+            or q_lower in ((d.get("chefs") or {}).get("area") or "").lower()
+        ]
+    target_pincode = pincode
+    target_area = area.lower()
 
     def sort_key(d: dict):
         chef = d.get("chefs") or {}
@@ -261,6 +270,7 @@ def get_dish_detail(dish_id: str):
         sb.table("dishes")
         .select("*, chefs!inner(id, kitchen_name, bio, area, pincode, rating_avg, rating_count, delivery_fee, status)")
         .eq("id", dish_id)
+        .eq("is_archived", False)
         .eq("chefs.status", "approved")
         .limit(1)
         .execute()
@@ -303,6 +313,7 @@ def get_recommendations(user: CurrentUser = Depends(require_roles("customer", "c
             .select("*, chefs!inner(id, kitchen_name, area, pincode, rating_avg, status)")
             .in_("id", rec["dish_ids"])
             .eq("is_available", True)
+            .eq("is_archived", False)
             .eq("chefs.status", "approved")
             .execute()
             .data

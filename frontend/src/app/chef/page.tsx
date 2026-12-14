@@ -17,6 +17,7 @@ interface ChefProfile {
   area: string;
   pincode: string;
   is_open?: boolean;
+  cover_url?: string;
   rating_avg: number;
   rating_count: number;
 }
@@ -94,6 +95,8 @@ export default function ChefPortalPage() {
   const [pincode, setPincode] = useState("560038");
   const [fssaiFile, setFssaiFile] = useState<File | null>(null);
   const [idFile, setIdFile] = useState<File | null>(null);
+  const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [coverPreview, setCoverPreview] = useState<string>("");
   const [savingKitchen, setSavingKitchen] = useState(false);
 
   // Dashboard & data
@@ -155,7 +158,7 @@ export default function ChefPortalPage() {
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [router, showToast]);
 
   useEffect(() => {
     loadChefData();
@@ -184,11 +187,35 @@ export default function ChefPortalPage() {
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!coverFile && !chef?.cover_url) {
+      showToast("Please upload a kitchen cover photo.", "error");
+      return;
+    }
+    if (coverFile) {
+      if (coverFile.size > 5 * 1024 * 1024) {
+        showToast("Cover photo must be under 5 MB.", "error");
+        return;
+      }
+      if (!["image/jpeg", "image/png", "image/webp"].includes(coverFile.type)) {
+        showToast("Cover photo must be JPEG, PNG, or WebP.", "error");
+        return;
+      }
+    }
     setSavingKitchen(true);
     try {
+      let cover_url = chef?.cover_url || "";
+      if (coverFile) {
+        const { data: uData } = await supabase.auth.getUser();
+        const uid = uData.user?.id || "kitchen";
+        const ext = coverFile.name.split(".").pop() || "jpg";
+        const path = `${uid}/cover_${Date.now()}.${ext}`;
+        const { error: upErr } = await supabase.storage.from("dish-photos").upload(path, coverFile);
+        if (upErr) throw upErr;
+        cover_url = supabase.storage.from("dish-photos").getPublicUrl(path).data.publicUrl;
+      }
       const res = await apiFetch<{ chef: ChefProfile }>("/api/chef/register", {
         method: "POST",
-        body: JSON.stringify({ kitchen_name: kitchenName, bio, fssai_number: fssaiNumber, area, pincode }),
+        body: JSON.stringify({ kitchen_name: kitchenName, bio, fssai_number: fssaiNumber, area, pincode, cover_url }),
       });
       const chefId = res.chef.id;
       if (fssaiFile) {
@@ -404,11 +431,51 @@ export default function ChefPortalPage() {
               <input type="text" value={pincode} onChange={(e) => setPincode(e.target.value)} placeholder="Pincode" required className="rounded-xl border px-3 py-2 text-sm" />
             </div>
             <div className="space-y-1">
+              <label htmlFor="cover-upload" className="block text-sm font-medium text-stone-700">
+                Kitchen Cover Photo (Required)
+              </label>
+              <p className="text-xs text-stone-500">JPEG, PNG, or WebP under 5 MB.</p>
+              {coverPreview && (
+                <img src={coverPreview} alt="Cover preview" className="w-full h-40 object-cover rounded-xl border" />
+              )}
+              <input
+                id="cover-upload"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] || null;
+                  setCoverFile(f);
+                  if (f) setCoverPreview(URL.createObjectURL(f));
+                }}
+                className="text-sm block w-full"
+              />
+            </div>
+            <div className="space-y-1">
               <label htmlFor="fssai-upload" className="block text-sm font-medium text-stone-700">
                 FSSAI Licence Certificate
               </label>
               <p className="text-xs text-stone-500">Upload PDF or clear photo of your FSSAI registration.</p>
               <input id="fssai-upload" type="file" onChange={(e) => setFssaiFile(e.target.files?.[0] || null)} className="text-sm block w-full" />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="cover-upload" className="block text-sm font-medium text-stone-700">
+                Kitchen Cover Photo (Required)
+              </label>
+              <p className="text-xs text-stone-500">JPEG, PNG, or WebP under 5 MB.</p>
+              {coverPreview && (
+                <img src={coverPreview} alt="Cover preview" className="w-full h-40 object-cover rounded-xl border" />
+              )}
+              <input
+                id="cover-upload"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] || null;
+                  setCoverFile(f);
+                  if (f) setCoverPreview(URL.createObjectURL(f));
+                }}
+                className="text-sm block w-full"
+              />
             </div>
             <div className="space-y-1">
               <label htmlFor="id-upload" className="block text-sm font-medium text-stone-700">

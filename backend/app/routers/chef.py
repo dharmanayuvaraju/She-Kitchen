@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from app.auth import CurrentUser, require_roles
+from app.config import settings
 from app.db import get_supabase_admin
 
 router = APIRouter(prefix="/api/chef", tags=["chef"])
@@ -13,6 +14,11 @@ class ChefSignupIn(BaseModel):
     fssai_number: str = Field(..., min_length=8, max_length=30)
     area: str = Field(..., min_length=2, max_length=80)
     pincode: str = Field(..., min_length=4, max_length=12)
+    cover_url: str = Field(..., min_length=10)
+
+
+class CoverUpdateIn(BaseModel):
+    cover_url: str = Field(..., min_length=10)
 
 
 class VerificationDocIn(BaseModel):
@@ -80,11 +86,18 @@ def get_my_kitchen(user: CurrentUser = Depends(require_roles("chef"))):
     return {"chef": chef, "docs": docs}
 
 
+def _validate_storage_url(url: str) -> None:
+    expected_prefix = f"{settings.supabase_url}/storage/v1/object/public/dish-photos/"
+    if not url.startswith(expected_prefix):
+        raise HTTPException(status_code=400, detail="Invalid cover photo storage URL.")
+
+
 @router.post("/register")
 def register_or_resubmit_kitchen(
     body: ChefSignupIn,
     user: CurrentUser = Depends(require_roles("chef")),
 ):
+    _validate_storage_url(body.cover_url)
     sb = get_supabase_admin()
     existing = _get_chef_for_user(user.id)
     if existing:
@@ -98,6 +111,7 @@ def register_or_resubmit_kitchen(
                 "fssai_number": body.fssai_number,
                 "area": body.area,
                 "pincode": body.pincode,
+                "cover_url": body.cover_url,
                 "status": "pending",
                 "rejection_reason": "",
             })
@@ -115,11 +129,26 @@ def register_or_resubmit_kitchen(
             "fssai_number": body.fssai_number,
             "area": body.area,
             "pincode": body.pincode,
+            "cover_url": body.cover_url,
             "status": "pending",
         })
         .execute()
     )
     return {"chef": created.data[0]}
+
+
+@router.patch("/kitchen/cover")
+def update_kitchen_cover(
+    body: CoverUpdateIn,
+    user: CurrentUser = Depends(require_roles("chef")),
+):
+    _validate_storage_url(body.cover_url)
+    chef = _get_chef_for_user(user.id)
+    if not chef:
+        raise HTTPException(status_code=404, detail="Kitchen profile not found.")
+    sb = get_supabase_admin()
+    res = sb.table("chefs").update({"cover_url": body.cover_url}).eq("id", chef["id"]).execute()
+    return {"chef": res.data[0]}
 
 
 @router.post("/docs")

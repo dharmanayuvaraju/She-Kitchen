@@ -1,25 +1,49 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Home, Search, ShoppingBag, Receipt, User } from "lucide-react";
+import { supabase } from "@/lib/supabase";
 import { useCart } from "./CartProvider";
 
 export function MobileBottomNav() {
   const pathname = usePathname();
+  const router = useRouter();
   const { totalCount } = useCart();
+  const [signedIn, setSignedIn] = useState(false);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setSignedIn(Boolean(data.session)));
+    const { data: listener } = supabase.auth.onAuthStateChange((_, session) => {
+      setSignedIn(Boolean(session));
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
 
   if (pathname?.startsWith("/chef") || pathname?.startsWith("/admin")) {
     return null;
   }
 
+  const handleSearchClick = (e: React.MouseEvent) => {
+    if (pathname === "/") {
+      e.preventDefault();
+      const el = document.getElementById("home-search");
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      el?.focus();
+    } else {
+      router.push("/#search-box");
+    }
+  };
+
+  const profileHref = signedIn ? "/orders" : "/auth";
+
   const tabs = [
     { href: "/", label: "Home", icon: Home },
-    { href: "/#search-box", label: "Search", icon: Search },
+    { href: "/#search-box", label: "Search", icon: Search, onClick: handleSearchClick },
     { href: "/cart", label: "Cart", icon: ShoppingBag, badge: totalCount },
     { href: "/orders", label: "Orders", icon: Receipt },
-    { href: "/auth", label: "Profile", icon: User },
+    { href: profileHref, label: signedIn ? "Account" : "Sign in", icon: User },
   ];
 
   return (
@@ -32,10 +56,11 @@ export function MobileBottomNav() {
         const active = pathname === t.href;
         return (
           <Link
-            key={t.href}
+            key={t.label}
             href={t.href}
+            onClick={t.onClick}
             className={`relative flex flex-col items-center justify-center min-h-[44px] min-w-[44px] px-2 text-[11px] font-medium ${
-              active ? "text-chilli" : "text-stone-600"
+              active ? "text-chilli font-bold" : "text-stone-600"
             }`}
           >
             <Icon className="w-5 h-5" />

@@ -43,7 +43,13 @@ export default function CompleteProfilePage() {
       if (updateErr) throw updateErr;
 
       showToast("Profile completed!", "success");
-      router.replace("/");
+      const params = new URLSearchParams(window.location.search);
+      const nextUrl = params.get("next");
+      if (nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//")) {
+        router.replace(nextUrl);
+      } else {
+        router.replace("/");
+      }
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not save profile.", "error");
     } finally {

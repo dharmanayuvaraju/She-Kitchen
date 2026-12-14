@@ -18,8 +18,8 @@ export default function AuthPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
-  // Signup fields
-  const [role, setRole] = useState<"customer" | "chef">("customer");
+  // Signup fields (customer only on /auth)
+  const role = "customer";
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [area, setArea] = useState("Indiranagar");
@@ -238,20 +238,6 @@ export default function AuthPage() {
 
       {mode === "signup" && (
         <form onSubmit={handleSignup} className="space-y-3">
-          <div className="grid grid-cols-2 gap-2">
-            {(["customer", "chef"] as const).map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setRole(r)}
-                className={`rounded-xl border py-2 text-sm font-medium capitalize min-h-[44px] ${
-                  role === r ? "border-brand-600 bg-brand-50 text-brand-700" : "border-stone-200"
-                }`}
-              >
-                {r === "chef" ? "Home Chef" : "Customer"}
-              </button>
-            ))}
-          </div>
 
           <div>
             <input

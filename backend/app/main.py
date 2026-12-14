@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from app.config import settings
 from app.recommender import recompute_recommender
-from app.routers import admin, chef, customer
+from app.routers import admin, auth, chef, customer
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -52,6 +52,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
         headers=headers,
     )
 
+app.include_router(auth.router)
 app.include_router(customer.router)
 app.include_router(chef.router)
 app.include_router(admin.router)

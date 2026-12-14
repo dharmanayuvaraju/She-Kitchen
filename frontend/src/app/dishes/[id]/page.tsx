@@ -3,12 +3,14 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { Star, MapPin, ArrowLeft } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useCart } from "@/components/CartProvider";
 import { useToast } from "@/components/ToastProvider";
 import { CardSkeleton } from "@/components/Skeleton";
+import { getDishImage } from "@/lib/foodImages";
 
 interface DishDetail {
   id: string;
@@ -103,13 +105,15 @@ export default function DishDetailPage() {
       </Link>
 
       <div className="bg-white rounded-2xl border border-stone-200 p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
-        {dish.photo_url ? (
-          <img src={dish.photo_url} alt={dish.name} className="w-full h-64 object-cover rounded-xl" />
-        ) : (
-          <div className="w-full h-64 rounded-xl bg-amber-50 flex items-center justify-center text-brand-700 font-bold text-lg">
-            {dish.category}
-          </div>
-        )}
+        <div className="relative w-full h-64 rounded-xl overflow-hidden">
+          <Image
+            src={dish.photo_url || getDishImage(dish.id, dish.name, dish.category)}
+            alt={dish.name}
+            fill
+            className="object-cover"
+            sizes="(max-width: 768px) 100vw, 400px"
+          />
+        </div>
 
         <div className="flex flex-col justify-between space-y-4">
           <div>

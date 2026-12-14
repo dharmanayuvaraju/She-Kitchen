@@ -100,7 +100,7 @@ export default function AdminPortalPage() {
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [router, showToast]);
 
   useEffect(() => {
     loadAll();

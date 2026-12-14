@@ -23,12 +23,12 @@ AREAS = [
 ]
 
 CHEFS_DATA = [
-    {"email": "ananya.kitchen@example.com", "name": "Ananya Rao", "kitchen": "Ananya's Homely Tiffins", "area": "Indiranagar", "pincode": "560038", "fssai": "21224189000101", "bio": "Traditional South Indian home-cooked meals made fresh every morning."},
-    {"email": "meera.spice@example.com", "name": "Meera Nair", "kitchen": "Meera's Malabar Pot", "area": "Indiranagar", "pincode": "560038", "fssai": "21224189000102", "bio": "Authentic Kerala curries, appams, and coastal delicacies."},
-    {"email": "priya.rasoi@example.com", "name": "Priya Sharma", "kitchen": "Priya's Ghar Ka Khana", "area": "Koramangala", "pincode": "560034", "fssai": "21224189000103", "bio": "North Indian comfort food, phulkas, and slow-cooked dals."},
-    {"email": "fatima.dastarkhwan@example.com", "name": "Fatima Begum", "kitchen": "Fatima's Dastarkhwan", "area": "Koramangala", "pincode": "560034", "fssai": "21224189000104", "bio": "Aromatic biryanis, kebabs, and Mughlai family recipes."},
-    {"email": "lakshmi.bhojanam@example.com", "name": "Lakshmi Iyer", "kitchen": "Lakshmi's Sattvic Kitchen", "area": "Jayanagar", "pincode": "560011", "fssai": "21224189000105", "bio": "Pure vegetarian festival thalis, podis, and millet specials."},
-    {"email": "kavita.sweet@example.com", "name": "Kavita Desai", "kitchen": "Kavita's Gujarati Rasoi", "area": "Jayanagar", "pincode": "560011", "fssai": "21224189000106", "bio": "Homestyle Gujarati snacks, theplas, undhiyu, and handmade sweets."},
+    {"email": "ananya.kitchen@example.com", "name": "Ananya Rao", "kitchen": "Ananya's Homely Tiffins", "area": "Indiranagar", "pincode": "560038", "fssai": "21224189000101", "bio": "Traditional South Indian home-cooked meals made fresh every morning.", "cuisines": ["South Indian", "Breakfast", "Thali"], "prep_time_minutes": 20, "price_for_two": 220, "delivery_fee": 20, "cover_url": "https://images.unsplash.com/photo-1630383249896-424e482df921?auto=format&fit=crop&w=800&q=80"},
+    {"email": "meera.spice@example.com", "name": "Meera Nair", "kitchen": "Meera's Malabar Pot", "area": "Indiranagar", "pincode": "560038", "fssai": "21224189000102", "bio": "Authentic Kerala curries, appams, and coastal delicacies.", "cuisines": ["South Indian", "Curry"], "prep_time_minutes": 30, "price_for_two": 340, "delivery_fee": 30, "cover_url": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?auto=format&fit=crop&w=800&q=80"},
+    {"email": "priya.rasoi@example.com", "name": "Priya Sharma", "kitchen": "Priya's Ghar Ka Khana", "area": "Koramangala", "pincode": "560034", "fssai": "21224189000103", "bio": "North Indian comfort food, phulkas, and slow-cooked dals.", "cuisines": ["North Indian", "Thali", "Curry"], "prep_time_minutes": 25, "price_for_two": 280, "delivery_fee": 25, "cover_url": "https://images.unsplash.com/photo-1585937421612-70a008356fbe?auto=format&fit=crop&w=800&q=80"},
+    {"email": "fatima.dastarkhwan@example.com", "name": "Fatima Begum", "kitchen": "Fatima's Dastarkhwan", "area": "Koramangala", "pincode": "560034", "fssai": "21224189000104", "bio": "Aromatic biryanis, kebabs, and Mughlai family recipes.", "cuisines": ["Biryani", "North Indian", "Snacks"], "prep_time_minutes": 35, "price_for_two": 420, "delivery_fee": 35, "cover_url": "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=800&q=80"},
+    {"email": "lakshmi.bhojanam@example.com", "name": "Lakshmi Iyer", "kitchen": "Lakshmi's Sattvic Kitchen", "area": "Jayanagar", "pincode": "560011", "fssai": "21224189000105", "bio": "Pure vegetarian festival thalis, podis, and millet specials.", "cuisines": ["South Indian", "Thali", "Sweets"], "prep_time_minutes": 25, "price_for_two": 240, "delivery_fee": 0, "cover_url": "https://images.unsplash.com/photo-1546833999-b9f581a1996d?auto=format&fit=crop&w=800&q=80"},
+    {"email": "kavita.sweet@example.com", "name": "Kavita Desai", "kitchen": "Kavita's Gujarati Rasoi", "area": "Jayanagar", "pincode": "560011", "fssai": "21224189000106", "bio": "Homestyle Gujarati snacks, theplas, undhiyu, and handmade sweets.", "cuisines": ["Snacks", "Sweets", "Thali"], "prep_time_minutes": 20, "price_for_two": 190, "delivery_fee": 20, "cover_url": "https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=800&q=80"},
 ]
 
 DISH_TEMPLATES = [
@@ -122,6 +122,11 @@ def main():
                 "status": "approved",
                 "area": c["area"],
                 "pincode": c["pincode"],
+                "cuisines": c["cuisines"],
+                "prep_time_minutes": c["prep_time_minutes"],
+                "price_for_two": c["price_for_two"],
+                "delivery_fee": c["delivery_fee"],
+                "cover_url": c["cover_url"],
             }).execute()
             chef_records.append(inserted.data[0])
 

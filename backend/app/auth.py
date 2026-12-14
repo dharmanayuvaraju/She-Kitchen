@@ -24,21 +24,19 @@ def get_current_user(
 ) -> CurrentUser:
     token = credentials.credentials
     try:
-        header = jwt.get_unverified_header(token)
-        alg = header.get("alg", "HS256")
-        if alg == "HS256":
-            payload = jwt.decode(
-                token,
-                settings.supabase_jwt_secret,
-                algorithms=["HS256"],
-                audience="authenticated",
-            )
-        else:
+        try:
             signing_key = _jwks_client.get_signing_key_from_jwt(token)
             payload = jwt.decode(
                 token,
                 signing_key.key,
-                algorithms=[alg],
+                algorithms=["ES256", "RS256"],
+                audience="authenticated",
+            )
+        except Exception:
+            payload = jwt.decode(
+                token,
+                settings.supabase_jwt_secret,
+                algorithms=["HS256"],
                 audience="authenticated",
             )
     except jwt.ExpiredSignatureError:

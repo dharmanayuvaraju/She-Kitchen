@@ -9,7 +9,7 @@ import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
 import { CardSkeleton } from "@/components/Skeleton";
-import { getFoodFallback } from "@/lib/foodImages";
+import { getFoodFallback, getKitchenCover, getDishImage } from "@/lib/foodImages";
 
 interface Restaurant {
   id: string;
@@ -139,8 +139,8 @@ export default function HomePage() {
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
-                      if (!/^\d{6}$/.test(pinInput.trim())) {
-                        setPinError("Enter a valid 6-digit pincode.");
+                      if (!/^[1-9][0-9]{5}$/.test(pinInput.trim())) {
+                        setPinError("Enter a valid 6-digit Indian pincode (cannot start with 0).");
                         return;
                       }
                       setPinError("");
@@ -260,7 +260,7 @@ export default function HomePage() {
               >
                 <div className="relative h-28 w-full">
                   <Image
-                    src={d.photo_url || getFoodFallback(d.category)}
+                    src={d.photo_url || getDishImage(d.id, d.name, d.category)}
                     alt={d.name}
                     fill
                     className="object-cover"
@@ -304,7 +304,13 @@ export default function HomePage() {
               <circle cx="32" cy="32" r="24" stroke="currentColor" strokeWidth="3" />
               <circle cx="32" cy="32" r="14" stroke="currentColor" strokeWidth="2" strokeDasharray="4 4" />
             </svg>
-            <p className="font-serif text-lg font-bold text-cocoa">No kitchens found</p>
+            <p className="font-serif text-lg font-bold text-cocoa">
+              {debouncedSearch
+                ? `No kitchens found for '${debouncedSearch}'`
+                : selectedCuisine === "All"
+                ? "We're not in your area yet"
+                : "No kitchens found"}
+            </p>
             <p className="text-sm text-stone-500">Try another pincode or clear your search filters.</p>
             {(search || selectedCuisine !== "All") && (
               <button
@@ -323,7 +329,7 @@ export default function HomePage() {
             {restaurants.map((r, idx) => {
               const isOpen = r.is_open !== false;
               const eta = (r.prep_time_minutes || 20) + 10;
-              const coverSrc = r.cover_url || getFoodFallback(r.cuisines);
+              const coverSrc = r.cover_url || getKitchenCover(r.id, r.cuisines);
               const cardContent = (
                 <motion.div
                   initial={reduced ? undefined : { opacity: 0, y: 12 }}
@@ -391,14 +397,20 @@ export default function HomePage() {
         <section className="space-y-4">
           <h2 className="font-serif text-xl font-bold text-cocoa">Meet our home chefs</h2>
           <div className="flex gap-4 overflow-x-auto pb-2">
-            {restaurants.slice(0, 6).map((r) => (
+            {restaurants.map((r) => (
               <Link
                 key={r.id}
                 href={`/restaurant/${r.id}`}
                 className="min-w-[160px] bg-white rounded-2xl border border-stone-200 p-4 flex flex-col items-center text-center gap-2 hover:shadow-warm shrink-0"
               >
-                <div className="w-14 h-14 rounded-full bg-turmeric/20 text-cocoa font-serif font-bold text-xl flex items-center justify-center">
-                  {r.kitchen_name.charAt(0)}
+                <div className="relative w-14 h-14 rounded-full overflow-hidden border border-stone-200">
+                  <Image
+                    src={r.cover_url || getKitchenCover(r.id, r.cuisines)}
+                    alt={r.kitchen_name}
+                    fill
+                    className="object-cover"
+                    sizes="56px"
+                  />
                 </div>
                 <p className="font-semibold text-xs text-cocoa line-clamp-1">{r.kitchen_name}</p>
                 <p className="text-[11px] text-stone-500">{r.area}</p>

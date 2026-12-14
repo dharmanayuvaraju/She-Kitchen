@@ -3,12 +3,14 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { Star, MapPin, Clock, ShoppingBag, ArrowLeft } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useCart } from "@/components/CartProvider";
 import { useToast } from "@/components/ToastProvider";
 import { ListSkeleton } from "@/components/Skeleton";
+import { getKitchenCover, getDishImage } from "@/lib/foodImages";
 
 interface DishReview {
   id: string;
@@ -119,15 +121,17 @@ export default function RestaurantPage() {
 
       {/* Banner */}
       <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden">
-        {restaurant.cover_url ? (
-          <img src={restaurant.cover_url} alt={restaurant.kitchen_name} className="w-full h-48 object-cover" />
-        ) : (
-          <div className="w-full h-36 bg-gradient-to-r from-brand-600 to-amber-500 flex items-end p-6 text-white">
-            <h1 className="text-2xl font-bold">{restaurant.kitchen_name}</h1>
-          </div>
-        )}
+        <div className="relative w-full h-48">
+          <Image
+            src={restaurant.cover_url || getKitchenCover(restaurant.id)}
+            alt={restaurant.kitchen_name}
+            fill
+            className="object-cover"
+            sizes="(max-width: 768px) 100vw, 800px"
+          />
+        </div>
         <div className="p-5 space-y-2">
-          {restaurant.cover_url && <h1 className="text-2xl font-bold text-stone-900">{restaurant.kitchen_name}</h1>}
+          <h1 className="font-serif text-2xl font-bold text-cocoa">{restaurant.kitchen_name}</h1>
           <p className="text-sm text-stone-600">{restaurant.bio}</p>
           <div className="flex flex-wrap items-center gap-4 text-xs text-stone-700 pt-1">
             <span className="flex items-center gap-1 font-semibold text-amber-600">
@@ -197,9 +201,15 @@ export default function RestaurantPage() {
                     </div>
 
                     <div className="flex flex-col items-end gap-2">
-                      {d.photo_url && (
-                        <img src={d.photo_url} alt={d.name} className="w-20 h-20 object-cover rounded-xl" />
-                      )}
+                      <div className="relative w-24 h-24 rounded-xl overflow-hidden border border-stone-200">
+                        <Image
+                          src={d.photo_url || getDishImage(d.id, d.name)}
+                          alt={d.name}
+                          fill
+                          className="object-cover"
+                          sizes="96px"
+                        />
+                      </div>
                       {isSoldOut ? (
                         <span className="px-3 py-2 rounded-xl bg-stone-200 text-stone-600 text-xs font-bold min-h-[44px] flex items-center">
                           Sold Out
@@ -239,7 +249,7 @@ export default function RestaurantPage() {
 
       {/* Sticky Bottom Bar */}
       {totalCount > 0 && (
-        <div className="fixed bottom-4 left-4 right-4 z-40 max-w-3xl mx-auto">
+        <div className="fixed bottom-20 md:bottom-4 left-4 right-4 z-40 max-w-3xl mx-auto">
           <Link
             href="/cart"
             className="flex items-center justify-between bg-brand-600 text-white rounded-2xl px-5 py-3.5 shadow-lg hover:bg-brand-700 min-h-[52px]"

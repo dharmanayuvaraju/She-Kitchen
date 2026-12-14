@@ -3,6 +3,7 @@
 import React, { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { apiFetch } from "@/lib/api";
 import { BrandPotLoader } from "@/components/SplashLoader";
 
 export default function AuthCallbackPage() {
@@ -27,14 +28,24 @@ export default function AuthCallbackPage() {
           return;
         }
         if (!profile?.role_set) {
-          await supabase.rpc("set_initial_role", { p_role: "chef" });
+          await apiFetch("/api/auth/init-role", {
+            method: "POST",
+            body: JSON.stringify({ portal: "chef" }),
+          });
+        }
+        if (!profile?.phone) {
+          router.replace("/auth/complete-profile?next=/chef");
+          return;
         }
         router.replace("/chef");
         return;
       }
 
       if (!profile?.role_set) {
-        await supabase.rpc("set_initial_role", { p_role: "customer" });
+        await apiFetch("/api/auth/init-role", {
+          method: "POST",
+          body: JSON.stringify({ portal: "customer" }),
+        });
       }
       if (!profile?.phone) {
         router.replace("/auth/complete-profile");
