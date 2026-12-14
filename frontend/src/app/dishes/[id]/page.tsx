@@ -7,7 +7,7 @@ import Image from "next/image";
 import { Star, MapPin } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
-import { useCart } from "@/components/CartProvider";
+import { useCart, PENDING_CART_ITEM_KEY } from "@/components/CartProvider";
 import { useToast } from "@/components/ToastProvider";
 import { CardSkeleton } from "@/components/Skeleton";
 import { BackButton } from "@/components/BackButton";
@@ -71,6 +71,21 @@ export default function DishDetailPage() {
   const handleAdd = async (d: DishDetail) => {
     const { data } = await supabase.auth.getSession();
     if (!data.session) {
+      try {
+        sessionStorage.setItem(
+          PENDING_CART_ITEM_KEY,
+          JSON.stringify({
+            dish_id: d.id,
+            name: d.name,
+            price: Number(d.price),
+            chef_id: d.chef_id,
+            kitchen_name: dish?.chefs.kitchen_name || "Kitchen",
+            delivery_fee: Number(dish?.chefs.delivery_fee ?? 30),
+          })
+        );
+      } catch {
+        // ignore storage errors
+      }
       showToast("Please sign in to add items to your cart.", "info");
       router.push(`/auth?next=/dishes/${id}`);
       return;
@@ -101,7 +116,16 @@ export default function DishDetailPage() {
 
   return (
     <div className="space-y-8">
-      <BackButton fallback="/" label="Back" />
+      <div className="md:hidden sticky top-0 z-30 -mx-4 px-4 py-2 bg-cream/95 backdrop-blur border-b border-stone-200 flex items-center justify-between">
+        <BackButton fallback="/" label="Back" />
+        <span className="font-serif font-bold text-sm text-cocoa truncate px-2">{dish.name}</span>
+        <Link href="/cart" aria-label="View cart" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-chilli text-xs font-bold">
+          Cart
+        </Link>
+      </div>
+      <div className="hidden md:block">
+        <BackButton fallback="/" label="Back" />
+      </div>
 
       <div className="bg-white rounded-2xl border border-stone-200 p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="relative w-full h-64 rounded-xl overflow-hidden">

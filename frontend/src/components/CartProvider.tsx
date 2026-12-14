@@ -36,12 +36,50 @@ export function useCart() {
   return ctx;
 }
 
-const CART_STORAGE_KEY = "shekitchen_cart";
+export const CART_STORAGE_KEY = "shekitchen_cart";
+export const PENDING_CART_ITEM_KEY = "shekitchen_pending_cart_item";
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const { showToast } = useToast();
   const [items, setItems] = useState<CartItem[]>([]);
   const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    const applyPendingItem = () => {
+      try {
+        const pendingRaw = sessionStorage.getItem(PENDING_CART_ITEM_KEY);
+        if (!pendingRaw) return;
+        const pending = JSON.parse(pendingRaw) as Omit<CartItem, "qty">;
+        sessionStorage.removeItem(PENDING_CART_ITEM_KEY);
+        if (!pending?.dish_id) return;
+        setItems((prev) => {
+          if (prev.length > 0 && prev[0].chef_id !== pending.chef_id) {
+            return [{ ...pending, qty: 1 }];
+          }
+          const existing = prev.find((i) => i.dish_id === pending.dish_id);
+          if (existing) {
+            return prev.map((i) =>
+              i.dish_id === pending.dish_id ? { ...i, qty: i.qty + 1 } : i
+            );
+          }
+          return [...prev, { ...pending, qty: 1 }];
+        });
+        showToast(`Added ${pending.name} to cart!`, "success");
+      } catch {
+        // ignore storage errors
+      }
+    };
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (data.session) applyPendingItem();
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_IN" && session) {
+        applyPendingItem();
+      }
+    });
+    return () => listener.subscription.unsubscribe();
+  }, [showToast]);
 
   useEffect(() => {
     try {

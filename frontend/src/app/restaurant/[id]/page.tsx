@@ -7,7 +7,7 @@ import Image from "next/image";
 import { Star, MapPin, Clock, ShoppingBag } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
-import { useCart } from "@/components/CartProvider";
+import { useCart, PENDING_CART_ITEM_KEY } from "@/components/CartProvider";
 import { useToast } from "@/components/ToastProvider";
 import { ListSkeleton } from "@/components/Skeleton";
 import { BackButton } from "@/components/BackButton";
@@ -69,6 +69,14 @@ export default function RestaurantPage() {
   const [loading, setLoading] = useState(true);
   const [conflictDish, setConflictDish] = useState<Dish | null>(null);
   const [reviewDish, setReviewDish] = useState<Dish | null>(null);
+  const [showStickyHeader, setShowStickyHeader] = useState(false);
+  const [activeCatId, setActiveCatId] = useState<string>("");
+
+  useEffect(() => {
+    const onScroll = () => setShowStickyHeader(window.scrollY > 180);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   useEffect(() => {
     apiFetch<{ restaurant: Restaurant; categories: CategoryGroup[]; reviews?: DishReview[] }>(`/api/customer/restaurants/${id}`)
@@ -87,6 +95,21 @@ export default function RestaurantPage() {
     if (!restaurant) return;
     const { data } = await supabase.auth.getSession();
     if (!data.session) {
+      try {
+        sessionStorage.setItem(
+          PENDING_CART_ITEM_KEY,
+          JSON.stringify({
+            dish_id: d.id,
+            name: d.name,
+            price: Number(d.price),
+            chef_id: restaurant.id,
+            kitchen_name: restaurant.kitchen_name,
+            delivery_fee: Number(restaurant.delivery_fee ?? 30),
+          })
+        );
+      } catch {
+        // ignore storage errors
+      }
       showToast("Please sign in to add items to your cart.", "info");
       router.push(`/auth?next=/restaurant/${id}`);
       return;
@@ -116,9 +139,27 @@ export default function RestaurantPage() {
   }
 
   const eta = (restaurant.prep_time_minutes || 20) + 10;
+  const usedDishImgs = new Set<string>();
 
   return (
-    <div className="space-y-6 pb-24">
+    <div className={`space-y-6 ${totalCount > 0 ? "pb-[calc(6.5rem+env(safe-area-inset-bottom))]" : "pb-24"}`}>
+      {/* Sticky mobile header that fades in once cover scrolls away */}
+      <div
+        className={`md:hidden fixed top-0 left-0 right-0 z-40 bg-white/95 backdrop-blur border-b border-stone-200 px-3 py-1.5 flex items-center justify-between transition-opacity duration-200 ${
+          showStickyHeader ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
+        }`}
+      >
+        <BackButton fallback="/" label="" />
+        <span className="font-serif font-bold text-sm text-cocoa truncate px-2">{restaurant.kitchen_name}</span>
+        <Link href="/cart" aria-label="View cart" className="min-h-[44px] min-w-[44px] flex items-center justify-center relative text-chilli">
+          <ShoppingBag className="w-5 h-5" />
+          {totalCount > 0 && (
+            <span className="absolute top-1.5 right-1.5 bg-chilli text-white text-[10px] font-bold rounded-full w-4 h-4 flex items-center justify-center">
+              {totalCount}
+            </span>
+          )}
+        </Link>
+      </div>
       {/* Banner with white circle BackButton */}
       <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-warm">
         <div className="relative w-full h-48">
@@ -155,18 +196,31 @@ export default function RestaurantPage() {
         </div>
       </div>
 
-      {/* Sticky Category Tabs */}
+      {/* Sticky Category Tabs with right-edge fade */}
       {categories.length > 0 && (
-        <div className="sticky top-16 z-30 bg-stone-50/95 backdrop-blur py-2 flex gap-2 overflow-x-auto border-b border-stone-200">
-          {categories.map((cat) => (
-            <a
-              key={cat.id}
-              href={`#cat-${cat.id}`}
-              className="px-4 py-2 rounded-full bg-white border border-stone-200 text-xs font-semibold text-stone-800 whitespace-nowrap min-h-[44px] flex items-center"
-            >
-              {cat.name} ({cat.dishes.length})
-            </a>
-          ))}
+        <div className="sticky top-14 md:top-16 z-30 bg-stone-50/95 backdrop-blur py-2 border-b border-stone-200">
+          <div className="relative">
+            <div className="flex gap-2 overflow-x-auto scroll-px-4 pr-8 no-scrollbar">
+              {categories.map((cat) => (
+                <a
+                  key={cat.id}
+                  href={`#cat-${cat.id}`}
+                  onClick={(e) => {
+                    setActiveCatId(cat.id);
+                    e.currentTarget.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+                  }}
+                  className={`px-4 py-2 rounded-full border text-xs font-semibold whitespace-nowrap min-h-[44px] flex items-center shrink-0 ${
+                    activeCatId === cat.id
+                      ? "bg-cocoa text-white border-cocoa"
+                      : "bg-white border-stone-200 text-stone-800"
+                  }`}
+                >
+                  {cat.name} ({cat.dishes.length})
+                </a>
+              ))}
+            </div>
+            <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-stone-50 to-transparent" />
+          </div>
         </div>
       )}
 
@@ -211,7 +265,7 @@ export default function RestaurantPage() {
                     <div className="flex flex-col items-end gap-2">
                       <div className="relative w-24 h-24 rounded-xl overflow-hidden border border-stone-200">
                         <Image
-                          src={d.photo_url || getDishImage(d.id, d.name)}
+                          src={d.photo_url || getDishImage(d.id, d.name, cat.name, usedDishImgs, restaurant.cover_url)}
                           alt={d.name}
                           fill
                           className="object-cover"

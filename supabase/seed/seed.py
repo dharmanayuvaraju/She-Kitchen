@@ -105,12 +105,12 @@ CHEFS_DATA = [
         "delivery_fee": 40,
         "cover_url": "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=800&q=80",
         "dishes": [
-            ("Hyderabadi Chicken Dum Biryani", "Saffron-infused basmati layered with marinated chicken.", "Biryani", False, 270, "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=800&q=80"),
+            ("Hyderabadi Chicken Dum Biryani", "Saffron-infused basmati layered with marinated chicken.", "Biryani", False, 270, "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?auto=format&fit=crop&w=800&q=80"),
             ("Mutton Haleem Bowl", "Slow-pounded wheat, lentils, and tender mutton.", "Curries", False, 290, "https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?auto=format&fit=crop&w=800&q=80"),
             ("Veg Subz Dum Biryani", "Fragrant vegetable biryani with mirchi ka salan and raita.", "Biryani", True, 190, "https://images.unsplash.com/photo-1589302168068-964664d93dc0?auto=format&fit=crop&w=800&q=80"),
             ("Egg Biryani", "Spiced basmati rice with masala boiled eggs.", "Biryani", False, 180, "https://images.unsplash.com/photo-1633945274405-b6c8069047b0?auto=format&fit=crop&w=800&q=80"),
             ("Chicken Seekh Kebab (4 pcs)", "Char-grilled minced chicken skewers with mint chutney.", "Snacks", False, 220, "https://images.unsplash.com/photo-1599487488170-d11ec9c172f0?auto=format&fit=crop&w=800&q=80"),
-            ("Shahi Tukda", "Crispy bread pudding soaked in saffron rabri.", "Sweets", True, 125, "https://images.unsplash.com/photo-1605197161470-5b8d0a27a7f6?auto=format&fit=crop&w=800&q=80"),
+            ("Shahi Tukda", "Crispy bread pudding soaked in saffron rabri.", "Sweets", True, 125, "https://images.unsplash.com/photo-1601050690117-94f5f6fa8bd7?auto=format&fit=crop&w=800&q=80"),
         ],
     },
     {
@@ -127,7 +127,7 @@ CHEFS_DATA = [
         "delivery_fee": 0,
         "cover_url": "https://images.unsplash.com/photo-1546833999-b9f581a1996d?auto=format&fit=crop&w=800&q=80",
         "dishes": [
-            ("Festive Banana Leaf Thali", "12-item traditional vegetarian feast.", "Meals", True, 250, "https://images.unsplash.com/photo-1546833999-b9f581a1996d?auto=format&fit=crop&w=800&q=80"),
+            ("Festive Banana Leaf Thali", "12-item traditional vegetarian feast.", "Meals", True, 250, "https://images.unsplash.com/photo-1567620905732-2d1ec7ab7445?auto=format&fit=crop&w=800&q=80"),
             ("Millet Pongal & Vada", "Foxtail millet pongal with crispy medu vada.", "Breakfast", True, 120, "https://images.unsplash.com/photo-1630383249896-424e482df921?auto=format&fit=crop&w=800&q=80"),
             ("Rava Idli & Chutney", "Steamed semolina cakes with coconut chutney.", "Breakfast", True, 95, "https://images.unsplash.com/photo-1589301760014-d929f3979dbc?auto=format&fit=crop&w=800&q=80"),
             ("Lemon Rice & Fryums", "Tangy turmeric rice with roasted peanuts.", "Rice", True, 105, "https://images.unsplash.com/photo-1596797038530-2c107229654b?auto=format&fit=crop&w=800&q=80"),
@@ -150,14 +150,14 @@ CHEFS_DATA = [
         "cover_url": "https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=800&q=80",
         "dishes": [
             ("Methi Thepla (4 pcs)", "Fenugreek-spiced flatbreads with chundo pickle.", "Breakfast", True, 115, "https://images.unsplash.com/photo-1626074353765-517a681e40be?auto=format&fit=crop&w=800&q=80"),
-            ("Khandvi & Dhokla Platter", "Steamed gram flour rolls and spongy khaman.", "Snacks", True, 130, "https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=800&q=80"),
+            ("Khandvi & Dhokla Platter", "Steamed gram flour rolls and spongy khaman.", "Snacks", True, 130, "https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=800&q=80"),
             ("Sabudana Khichdi", "Sago pearls tossed with roasted peanuts and curry leaves.", "Snacks", True, 110, "https://images.unsplash.com/photo-1606491956689-2ea866880c84?auto=format&fit=crop&w=800&q=80"),
             ("Masala Chaas & Khakhra", "Spiced buttermilk with crispy roasted wheat crackers.", "Snacks", True, 80, "https://images.unsplash.com/photo-1626132647523-66f5bf380027?auto=format&fit=crop&w=800&q=80"),
             ("Undhiyu & Puri", "Classic winter mixed vegetable casserole with 4 puris.", "Meals", True, 210, "https://images.unsplash.com/photo-1585937421612-70a008356fbe?auto=format&fit=crop&w=800&q=80"),
             ("Dal Dhokli", "Whole-wheat pasta simmered in sweet-tangy toor dal.", "Meals", True, 140, "https://images.unsplash.com/photo-1546833999-b9f581a1996d?auto=format&fit=crop&w=800&q=80"),
             ("Moong Dal Khichdi", "Comforting spiced lentil-rice porridge with ghee.", "Meals", True, 125, "https://images.unsplash.com/photo-1596797038530-2c107229654b?auto=format&fit=crop&w=800&q=80"),
             ("Mohanthal (200g)", "Rich saffron-infused besan burfi.", "Sweets", True, 175, "https://images.unsplash.com/photo-1589119908995-c6837fa14848?auto=format&fit=crop&w=800&q=80"),
-            ("Puran Poli (2 pcs)", "Sweet lentil-stuffed flatbreads with ghee.", "Sweets", True, 130, "https://images.unsplash.com/photo-1605197161470-5b8d0a27a7f6?auto=format&fit=crop&w=800&q=80"),
+            ("Puran Poli (2 pcs)", "Sweet lentil-stuffed flatbreads with ghee.", "Sweets", True, 130, "https://images.unsplash.com/photo-1601050690117-94f5f6fa8bd7?auto=format&fit=crop&w=800&q=80"),
         ],
     },
 ]
@@ -184,8 +184,48 @@ def main():
     print("Seeding SheKitchen...")
     random.seed(42)
 
-    # Remove test kitchen A3Y if present
-    supabase.table("chefs").update({"status": "rejected", "is_open": False}).eq("kitchen_name", "A3Y").execute()
+    # Keep A3y (owner's test kitchen): ensure it is approved and has a cover + 4 sample dishes in 2 categories
+    a3y_rows = supabase.table("chefs").select("*").ilike("kitchen_name", "a3y").execute().data or []
+    if a3y_rows:
+        a3y = a3y_rows[0]
+        if not (a3y.get("cover_url") or "").strip():
+            supabase.table("chefs").update({
+                "cover_url": "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=800&q=80",
+            }).eq("id", a3y["id"]).execute()
+        a3y_dishes = supabase.table("dishes").select("id, name").eq("chef_id", a3y["id"]).eq("is_archived", False).execute().data or []
+        if len(a3y_dishes) < 4:
+            a3y_cats = supabase.table("menu_categories").select("*").eq("chef_id", a3y["id"]).execute().data or []
+            a3y_cat_map = {cat["name"]: cat["id"] for cat in a3y_cats}
+            for idx, cname in enumerate(["Biriyani", "Snacks"]):
+                if cname not in a3y_cat_map:
+                    c_res = supabase.table("menu_categories").insert({
+                        "chef_id": a3y["id"], "name": cname, "sort_order": idx
+                    }).execute()
+                    a3y_cat_map[cname] = c_res.data[0]["id"]
+            existing_names = {d["name"] for d in a3y_dishes}
+            sample_a3y = [
+                ("Chicken Biriyani", "Aromatic spiced chicken biriyani.", "Biriyani", False, 220, "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=800&q=80"),
+                ("Mutton Dum Biriyani", "Slow-cooked mutton dum biriyani.", "Biriyani", False, 280, "https://images.unsplash.com/photo-1589302168068-964664d93dc0?auto=format&fit=crop&w=800&q=80"),
+                ("Chicken 65 Starter", "Crispy spiced South Indian chicken starter.", "Snacks", False, 160, "https://images.unsplash.com/photo-1610057099443-fde8c4d50f91?auto=format&fit=crop&w=800&q=80"),
+                ("Masala Egg Roast", "Caramelized onion and pepper egg roast.", "Snacks", False, 130, "https://images.unsplash.com/photo-1599487488170-d11ec9c172f0?auto=format&fit=crop&w=800&q=80"),
+            ]
+            for name, desc, cname, is_veg, price, photo_url in sample_a3y:
+                if name not in existing_names:
+                    supabase.table("dishes").insert({
+                        "chef_id": a3y["id"],
+                        "name": name,
+                        "description": desc,
+                        "category": cname,
+                        "category_id": a3y_cat_map[cname],
+                        "is_veg": is_veg,
+                        "price": price,
+                        "quantity_available": 15,
+                        "stock_count": 15,
+                        "sold_out": False,
+                        "is_available": True,
+                        "is_archived": False,
+                        "photo_url": photo_url,
+                    }).execute()
 
     # 1. Upsert 6 chefs with cuisine-matched dishes and 3+ categories each
     chef_records = []
@@ -262,7 +302,15 @@ def main():
                 "photo_url": photo_url,
             }
             if name in dish_by_name:
-                d_res = supabase.table("dishes").update(dish_payload).eq("id", dish_by_name[name]["id"]).execute()
+                update_payload = {
+                    "description": desc,
+                    "category": cat_name,
+                    "category_id": cat_by_name[cat_name],
+                    "is_veg": is_veg,
+                    "price": price,
+                    "photo_url": photo_url,
+                }
+                d_res = supabase.table("dishes").update(update_payload).eq("id", dish_by_name[name]["id"]).execute()
                 all_dish_records.append(d_res.data[0])
             else:
                 d_res = supabase.table("dishes").insert(dish_payload).execute()

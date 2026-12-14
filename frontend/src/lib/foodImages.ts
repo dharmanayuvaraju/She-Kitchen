@@ -32,7 +32,7 @@ const CUISINE_IMAGES: Record<string, string[]> = {
     "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=800&q=80",
     "https://images.unsplash.com/photo-1589302168068-964664d93dc0?auto=format&fit=crop&w=800&q=80",
     "https://images.unsplash.com/photo-1633945274405-b6c8069047b0?auto=format&fit=crop&w=800&q=80",
-    "https://images.unsplash.com/photo-1642821373181-696a54913963?auto=format&fit=crop&w=800&q=80",
+    "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?auto=format&fit=crop&w=800&q=80",
   ],
   gujarati: [
     "https://images.unsplash.com/photo-1606491956689-2ea866880c84?auto=format&fit=crop&w=800&q=80",
@@ -54,7 +54,7 @@ const CUISINE_IMAGES: Record<string, string[]> = {
   ],
   sweets: [
     "https://images.unsplash.com/photo-1589119908995-c6837fa14848?auto=format&fit=crop&w=800&q=80",
-    "https://images.unsplash.com/photo-1605197161470-5b8d0a27a7f6?auto=format&fit=crop&w=800&q=80",
+    "https://images.unsplash.com/photo-1601050690117-94f5f6fa8bd7?auto=format&fit=crop&w=800&q=80",
     "https://images.unsplash.com/photo-1610192244261-3f33de3f55e4?auto=format&fit=crop&w=800&q=80",
     "https://images.unsplash.com/photo-1578985545062-69928b1d9587?auto=format&fit=crop&w=800&q=80",
   ],
@@ -72,9 +72,15 @@ const CUISINE_IMAGES: Record<string, string[]> = {
   ],
 };
 
-// Dev check: ensure no URL appears in two cuisine lists
+// Dev check: ensure no URL appears in two cuisine lists or hero images
 if (process.env.NODE_ENV !== "production") {
   const seen = new Map<string, string>();
+  for (const url of HERO_FOOD_IMAGES) {
+    if (seen.has(url)) {
+      throw new Error(`Duplicate hero food image URL: ${url}`);
+    }
+    seen.set(url, "hero");
+  }
   for (const [cuisine, urls] of Object.entries(CUISINE_IMAGES)) {
     for (const url of urls) {
       if (seen.has(url)) {
@@ -107,8 +113,10 @@ export function getKitchenCover(id: string, cuisines?: string[], used?: Set<stri
   const h = hashString(id || "kitchen");
   const candidates: string[] = [];
   if (cuisines && cuisines.length > 0) {
-    for (const c of cuisines) {
-      const list = CUISINE_IMAGES[c.toLowerCase().trim()];
+    const firstList = CUISINE_IMAGES[cuisines[0].toLowerCase().trim()];
+    if (firstList) candidates.push(...firstList);
+    for (let i = 1; i < cuisines.length; i++) {
+      const list = CUISINE_IMAGES[cuisines[i].toLowerCase().trim()];
       if (list) candidates.push(...list);
     }
   }
@@ -136,13 +144,31 @@ const KEYWORD_MAP: Array<[string[], string[]]> = [
   [["thali", "meal", "rice", "curry"], CUISINE_IMAGES.thali],
 ];
 
-export function getDishImage(dishId: string, name: string, category?: string): string {
+export function getDishImage(
+  dishId: string,
+  name: string,
+  category?: string,
+  used?: Set<string>,
+  coverUrl?: string
+): string {
   const h = hashString(dishId || name);
   const lower = `${name} ${category || ""}`.toLowerCase();
+  const candidates: string[] = [];
   for (const [keywords, pool] of KEYWORD_MAP) {
     if (keywords.some((kw) => lower.includes(kw))) {
-      return pool[h % pool.length];
+      candidates.push(...pool);
+      break;
     }
   }
-  return CUISINE_IMAGES.thali[h % CUISINE_IMAGES.thali.length];
+  // Neutral plated-food fallback
+  candidates.push(...CUISINE_IMAGES["home-cooked"], ...CUISINE_IMAGES.thali);
+
+  for (let i = 0; i < candidates.length; i++) {
+    const url = candidates[(h + i) % candidates.length];
+    if (coverUrl && url === coverUrl) continue;
+    if (used && used.has(url)) continue;
+    used?.add(url);
+    return url;
+  }
+  return candidates[h % candidates.length];
 }

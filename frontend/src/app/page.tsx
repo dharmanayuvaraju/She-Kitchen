@@ -117,6 +117,7 @@ export default function HomePage() {
   }, [loadData]);
 
   const usedCovers = new Set<string>();
+  const usedDishImgs = new Set<string>();
   const isFiltering = Boolean(debouncedSearch.trim()) || selectedCuisine !== "All";
 
   return (
@@ -231,29 +232,35 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Cuisine Chips with animated active pill */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {CUISINE_CHIPS.map((c) => {
-          const active = selectedCuisine === c;
-          return (
-            <button
-              key={c}
-              onClick={() => setSelectedCuisine(c)}
-              className={`relative px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap min-h-[44px] transition ${
-                active ? "text-white" : "bg-white border border-stone-200 text-cocoa hover:border-turmeric"
-              }`}
-            >
-              {active && (
-                <motion.span
-                  layoutId="active-cuisine-pill"
-                  transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 400, damping: 30 }}
-                  className="absolute inset-0 rounded-full bg-chilli -z-0"
-                />
-              )}
-              <span className="relative z-10">{c}</span>
-            </button>
-          );
-        })}
+      {/* Cuisine Chips with animated active pill & right-edge fade */}
+      <div className="relative">
+        <div className="flex gap-2 overflow-x-auto pb-1 scroll-px-4 pr-8 no-scrollbar">
+          {CUISINE_CHIPS.map((c) => {
+            const active = selectedCuisine === c;
+            return (
+              <button
+                key={c}
+                onClick={(e) => {
+                  setSelectedCuisine(c);
+                  e.currentTarget.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+                }}
+                className={`relative px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap min-h-[44px] transition shrink-0 ${
+                  active ? "text-white" : "bg-white border border-stone-200 text-cocoa hover:border-turmeric"
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="active-cuisine-pill"
+                    transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 400, damping: 30 }}
+                    className="absolute inset-0 rounded-full bg-chilli -z-0"
+                  />
+                )}
+                <span className="relative z-10">{c}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="pointer-events-none absolute right-0 top-0 bottom-1 w-8 bg-gradient-to-l from-cream to-transparent" />
       </div>
 
       {/* Dishes matching search */}
@@ -271,7 +278,7 @@ export default function HomePage() {
               >
                 <div className="relative h-28 w-full">
                   <Image
-                    src={d.photo_url || getDishImage(d.id, d.name, d.category)}
+                    src={d.photo_url || getDishImage(d.id, d.name, d.category, usedDishImgs)}
                     alt={d.name}
                     fill
                     className="object-cover"
@@ -305,7 +312,7 @@ export default function HomePage() {
               >
                 <div className="relative h-28 w-full">
                   <Image
-                    src={d.photo_url || getDishImage(d.id, d.name, d.category)}
+                    src={d.photo_url || getDishImage(d.id, d.name, d.category, usedDishImgs)}
                     alt={d.name}
                     fill
                     className="object-cover"

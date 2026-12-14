@@ -17,6 +17,7 @@ class CurrentUser:
     area: str
     pincode: str
     full_name: str
+    is_super_admin: bool = False
 
 
 def get_current_user(
@@ -60,7 +61,7 @@ def get_current_user(
     sb = get_supabase_admin()
     res = (
         sb.table("profiles")
-        .select("id, role, area, pincode, full_name, is_disabled")
+        .select("id, role, area, pincode, full_name, is_disabled, is_super_admin, email")
         .eq("id", user_id)
         .limit(1)
         .execute()
@@ -75,15 +76,31 @@ def get_current_user(
     if profile.get("is_disabled"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Your account has been disabled. Please contact support.",
+            detail="Your account has been suspended. Contact support.",
         )
+
+    is_super_admin = bool(profile.get("is_super_admin"))
+    role = profile["role"]
+    if (
+        settings.super_admin_email
+        and (profile.get("email") or "").strip().lower() == settings.super_admin_email.strip().lower()
+        and (not is_super_admin or role != "admin")
+    ):
+        sb.table("profiles").update({
+            "is_super_admin": True,
+            "role": "admin",
+            "role_set": True,
+        }).eq("id", user_id).execute()
+        is_super_admin = True
+        role = "admin"
 
     return CurrentUser(
         id=profile["id"],
-        role=profile["role"],
+        role=role,
         area=profile.get("area") or "",
         pincode=profile.get("pincode") or "",
         full_name=profile.get("full_name") or "",
+        is_super_admin=is_super_admin,
     )
 
 

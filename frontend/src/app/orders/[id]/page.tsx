@@ -155,7 +155,16 @@ export default function OrderTrackingPage() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
-      <BackButton fallback="/orders" label="My Orders" />
+      <div className="md:hidden sticky top-0 z-30 -mx-4 px-4 py-2 bg-cream/95 backdrop-blur border-b border-stone-200 flex items-center justify-between">
+        <BackButton fallback="/orders" label="Back" />
+        <span className="font-serif font-bold text-sm text-cocoa truncate px-2">Order #{order.id.slice(0, 8)}</span>
+        <Link href="/cart" aria-label="View cart" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-chilli text-xs font-bold">
+          Cart
+        </Link>
+      </div>
+      <div className="hidden md:block">
+        <BackButton fallback="/orders" label="My Orders" />
+      </div>
 
       <div className="bg-white rounded-2xl border border-stone-200 p-6 space-y-5">
         <div className="flex items-center justify-between gap-2">

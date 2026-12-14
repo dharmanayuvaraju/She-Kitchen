@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import { X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
@@ -117,6 +118,7 @@ export default function ChefPortalPage() {
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState<string>("");
   const [regError, setRegError] = useState<string>("");
+  const [coverUploadFailed, setCoverUploadFailed] = useState<string>("");
   const [savingKitchen, setSavingKitchen] = useState(false);
 
   // Dashboard & data
@@ -263,15 +265,24 @@ export default function ChefPortalPage() {
 
       // Step 2: Upload cover photo into dish-photos/${chef.id}/ and PATCH /api/chef/kitchen/cover
       if (coverFile) {
-        const ext = coverFile.name.split(".").pop() || "jpg";
-        const path = `${chefId}/cover_${Date.now()}.${ext}`;
-        const { error: upErr } = await supabase.storage.from("dish-photos").upload(path, coverFile);
-        if (upErr) throw upErr;
-        const coverUrl = supabase.storage.from("dish-photos").getPublicUrl(path).data.publicUrl;
-        await apiFetch("/api/chef/kitchen/cover", {
-          method: "PATCH",
-          body: JSON.stringify({ cover_url: coverUrl }),
-        });
+        try {
+          const ext = coverFile.name.split(".").pop() || "jpg";
+          const path = `${chefId}/cover_${Date.now()}.${ext}`;
+          const { error: upErr } = await supabase.storage.from("dish-photos").upload(path, coverFile);
+          if (upErr) throw upErr;
+          const coverUrl = supabase.storage.from("dish-photos").getPublicUrl(path).data.publicUrl;
+          await apiFetch("/api/chef/kitchen/cover", {
+            method: "PATCH",
+            body: JSON.stringify({ cover_url: coverUrl }),
+          });
+          setCoverUploadFailed("");
+        } catch (coverErr: unknown) {
+          const msg = coverErr instanceof Error ? coverErr.message : "Cover photo upload failed.";
+          setCoverUploadFailed(msg);
+          showToast("Kitchen saved, but cover upload failed. You can retry below.", "error");
+          await loadChefData();
+          return;
+        }
       }
 
       // Step 3: Upload verification docs
@@ -551,11 +562,61 @@ export default function ChefPortalPage() {
         <BackButton fallback="/" label="Back to Home" />
 
         {chef?.status === "pending" && (
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 space-y-2">
-            <h1 className="text-xl font-bold text-amber-900">Verification in Progress</h1>
-            <p className="text-sm text-amber-800">
-              Your kitchen <strong>{chef.kitchen_name}</strong> is under review. Until approved, it is hidden from customers.
-            </p>
+          <div className="space-y-4">
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 space-y-2">
+              <h1 className="text-xl font-bold text-amber-900">Verification in Progress</h1>
+              <p className="text-sm text-amber-800">
+                Your kitchen <strong>{chef.kitchen_name}</strong> is under review. Until approved, it is hidden from customers.
+              </p>
+            </div>
+
+            {coverUploadFailed && (
+              <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+                <p className="text-xs text-chilli font-medium">Cover upload failed: {coverUploadFailed}</p>
+                {coverFile && (
+                  <button
+                    type="button"
+                    onClick={() => handleChangeCover(coverFile)}
+                    className="px-3 py-2 rounded-xl bg-chilli text-white text-xs font-semibold min-h-[44px] shrink-0"
+                  >
+                    Retry upload
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-warm">
+              <div className="relative h-40 w-full bg-stone-100">
+                <Image
+                  src={chef.cover_url || getKitchenCover(chef.id)}
+                  alt={chef.kitchen_name}
+                  fill
+                  className="object-cover"
+                  sizes="(max-width: 768px) 100vw, 600px"
+                />
+              </div>
+              <div className="p-4 space-y-2">
+                <p className="font-bold text-cocoa">{chef.kitchen_name}</p>
+                <p className="text-xs text-stone-500">{chef.area} ({chef.pincode})</p>
+                {!chef.cover_url && (
+                  <p className="text-xs font-semibold text-amber-800">
+                    Admins need a cover photo to approve your kitchen.
+                  </p>
+                )}
+                <label className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-turmeric/20 text-cocoa text-xs font-bold cursor-pointer min-h-[44px]">
+                  {chef.cover_url ? "Change cover photo" : "Add cover photo"}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleChangeCover(f);
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
           </div>
         )}
         {chef?.status === "rejected" && (
@@ -682,6 +743,37 @@ export default function ChefPortalPage() {
 
   return (
     <div className="space-y-6">
+      <div className="md:hidden sticky top-0 z-30 -mx-4 px-4 py-2 bg-cream/95 backdrop-blur border-b border-stone-200 flex items-center justify-between">
+        {tab !== "kanban" ? (
+          <button
+            type="button"
+            onClick={() => setTab("kanban")}
+            className="text-sm font-medium text-cocoa min-h-[44px] px-2"
+          >
+            ← Orders
+          </button>
+        ) : (
+          <BackButton fallback="/" label="Home" />
+        )}
+        <span className="font-serif font-bold text-sm text-cocoa truncate px-2">{chef.kitchen_name}</span>
+        <span className="w-11" />
+      </div>
+
+      {coverUploadFailed && (
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+          <p className="text-xs text-chilli font-medium">Cover upload failed: {coverUploadFailed}</p>
+          {coverFile && (
+            <button
+              type="button"
+              onClick={() => handleChangeCover(coverFile)}
+              className="px-3 py-2 rounded-xl bg-chilli text-white text-xs font-semibold min-h-[44px] shrink-0"
+            >
+              Retry upload
+            </button>
+          )}
+        </div>
+      )}
+
       {!chef.cover_url && (
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center justify-between gap-3">
           <p className="text-sm font-medium text-amber-900">
@@ -1151,7 +1243,17 @@ export default function ChefPortalPage() {
       {deletingDish && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 space-y-4">
-            <h3 className="text-lg font-bold">Delete Dish?</h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold">Delete Dish?</h3>
+              <button
+                type="button"
+                aria-label="Close modal"
+                onClick={() => setDeletingDish(null)}
+                className="w-11 h-11 rounded-xl hover:bg-stone-100 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
             <p className="text-sm text-stone-600">
               Are you sure you want to remove <strong>{deletingDish.name}</strong> from your menu?
             </p>
@@ -1173,7 +1275,17 @@ export default function ChefPortalPage() {
       {rejectOrderId && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 space-y-4">
-            <h3 className="text-lg font-bold">Reject Order</h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold">Reject Order</h3>
+              <button
+                type="button"
+                aria-label="Close modal"
+                onClick={() => setRejectOrderId(null)}
+                className="w-11 h-11 rounded-xl hover:bg-stone-100 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
             <label htmlFor="reject-order-reason" className="sr-only">Rejection reason</label>
             <textarea
               id="reject-order-reason"

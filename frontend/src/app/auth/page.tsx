@@ -74,7 +74,22 @@ export default function AuthPage() {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
         console.error("[SheKitchen Auth Error] signInWithPassword:", error);
-        showToast(error.message || "Invalid credentials or email not yet confirmed.", "error");
+        const msg = (error.message || "").toLowerCase();
+        if (msg.includes("banned") || msg.includes("disabled") || msg.includes("suspended")) {
+          showToast("Your account has been suspended. Contact support.", "error");
+        } else {
+          showToast(error.message || "Invalid credentials or email not yet confirmed.", "error");
+        }
+        return;
+      }
+      const { data: prof } = await supabase
+        .from("profiles")
+        .select("is_disabled")
+        .eq("id", data.user.id)
+        .single();
+      if (prof?.is_disabled) {
+        await supabase.auth.signOut();
+        showToast("Your account has been suspended. Contact support.", "error");
         return;
       }
       showToast("Signed in successfully!", "success");

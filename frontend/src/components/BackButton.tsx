@@ -18,18 +18,25 @@ export function BackButton({
   const router = useRouter();
 
   const handleBack = () => {
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      router.back();
-    } else {
-      router.push(fallback);
+    if (typeof window !== "undefined") {
+      try {
+        const ref = document.referrer;
+        if (ref && new URL(ref).origin === window.location.origin) {
+          router.back();
+          return;
+        }
+      } catch {
+        // ignore invalid referrer
+      }
     }
+    router.push(fallback);
   };
 
   return (
     <button
       type="button"
       onClick={handleBack}
-      aria-label={label}
+      aria-label={label || "Go back"}
       className={`inline-flex items-center gap-1.5 text-sm font-medium text-cocoa hover:text-chilli min-h-[44px] min-w-[44px] px-2 rounded-xl ${className}`}
     >
       <ArrowLeft className="w-4 h-4 shrink-0" />

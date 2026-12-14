@@ -57,14 +57,24 @@ export default function ChefLoginPage() {
       if (mode === "signin") {
         const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) {
-          showToast(error.message || "Invalid credentials.", "error");
+          const msg = (error.message || "").toLowerCase();
+          if (msg.includes("banned") || msg.includes("disabled") || msg.includes("suspended")) {
+            showToast("Your account has been suspended. Contact support.", "error");
+          } else {
+            showToast(error.message || "Invalid credentials.", "error");
+          }
           return;
         }
         const { data: profile } = await supabase
           .from("profiles")
-          .select("role")
+          .select("role, is_disabled")
           .eq("id", data.user.id)
           .single();
+        if (profile?.is_disabled) {
+          await supabase.auth.signOut();
+          showToast("Your account has been suspended. Contact support.", "error");
+          return;
+        }
         if (profile?.role !== "chef") {
           await supabase.auth.signOut();
           showToast("This account is not registered as a Home Chef.", "error");

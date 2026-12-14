@@ -127,7 +127,14 @@ export default function CheckoutPage() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="md:hidden sticky top-0 z-30 -mx-4 px-4 py-2 bg-cream/95 backdrop-blur border-b border-stone-200 flex items-center justify-between">
+        <BackButton fallback="/cart" label="Cart" />
+        <span className="font-serif font-bold text-cocoa">Checkout</span>
+        <Link href="/cart" className="text-xs font-semibold text-chilli min-h-[44px] flex items-center px-1">
+          Edit
+        </Link>
+      </div>
+      <div className="hidden md:flex items-center justify-between">
         <BackButton fallback="/cart" label="Back to cart" />
         <h1 className="font-serif text-2xl font-bold text-cocoa">Checkout</h1>
         <Link href="/cart" className="text-xs font-semibold text-chilli hover:underline min-h-[44px] flex items-center">

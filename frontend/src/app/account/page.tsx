@@ -71,7 +71,14 @@ export default function AccountPage() {
 
   return (
     <div className="max-w-xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="md:hidden sticky top-0 z-30 -mx-4 px-4 py-2 bg-cream/95 backdrop-blur border-b border-stone-200 flex items-center justify-between">
+        <BackButton fallback="/" label="Back" />
+        <h1 className="font-serif text-lg font-bold text-cocoa">My Account</h1>
+        <Link href="/cart" aria-label="View cart" className="min-h-[44px] min-w-[44px] flex items-center justify-center text-chilli">
+          <span className="text-xs font-bold">Cart</span>
+        </Link>
+      </div>
+      <div className="hidden md:flex items-center justify-between">
         <BackButton fallback="/" label="Home" />
         <h1 className="font-serif text-xl font-bold text-cocoa">My Account</h1>
         <div className="w-16" />

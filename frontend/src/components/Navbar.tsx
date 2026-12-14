@@ -59,7 +59,7 @@ export function Navbar() {
           <span>SheKitchen</span>
         </Link>
 
-        <nav className="hidden sm:flex items-center gap-3 text-sm font-medium">
+        <nav className="hidden md:flex items-center gap-3 text-sm font-medium">
           <Link
             href="/"
             className="px-3 py-2 rounded-xl hover:bg-stone-100 min-h-[44px] flex items-center"
@@ -125,7 +125,7 @@ export function Navbar() {
         </nav>
 
         {/* Mobile controls */}
-        <div className="flex sm:hidden items-center gap-2">
+        <div className="flex md:hidden items-center gap-2">
           {(!role || role === "customer") && (
             <Link
               href="/cart"
@@ -147,7 +147,7 @@ export function Navbar() {
       </div>
 
       {mobileOpen && (
-        <div className="sm:hidden border-t border-stone-200 bg-white px-4 py-3 space-y-2 text-sm font-medium">
+        <div className="md:hidden border-t border-stone-200 bg-white px-4 py-3 space-y-2 text-sm font-medium">
           <Link href="/" onClick={() => setMobileOpen(false)} className="block py-2 px-3 rounded-xl hover:bg-stone-100 min-h-[44px]">
             Browse
           </Link>

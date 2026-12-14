@@ -43,8 +43,8 @@ export default function RootLayout({
           <CartProvider>
             <SplashLoader />
             <Navbar />
-            <main className="max-w-5xl mx-auto px-4 py-6 pb-20 md:pb-0">{children}</main>
-            <footer className="border-t border-stone-200 bg-white py-10 px-4 mb-14 sm:mb-0">
+            <main className="max-w-5xl mx-auto px-4 py-6 pb-24 md:pb-8">{children}</main>
+            <footer className="border-t border-stone-200 bg-white py-10 px-4 mb-16 md:mb-0">
               <div className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
                 <div>
                   <p className="font-serif text-lg font-bold text-cocoa">SheKitchen</p>
